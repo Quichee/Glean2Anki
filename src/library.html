@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Glean2Anki 词本</title>
+    <link rel="stylesheet" href="library.css">
+    <script src="library.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <header class="library-header">
+        <h1>词本</h1>
+        <div id="export-actions" class="export-actions" hidden>
+          <button type="button" id="export-selected" disabled>导出所选日期</button>
+          <button type="button" id="export-all">导出全部</button>
+        </div>
+        <p id="export-status" class="export-status" aria-live="polite" hidden></p>
+        <a id="download" class="download" hidden>下载牌组包</a>
+      </header>
+      <p class="empty" id="status" role="status">正在读取…</p>
+      <div id="entries"></div>
+    </main>
+  </body>
+</html>
