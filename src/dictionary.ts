@@ -16,7 +16,7 @@ export interface Sense {
 }
 
 export interface DictionaryEntry {
-  word: string
+  headword: string
   senses: Sense[]
   phonetics: Partial<Record<Accent, string>>
   forms: { label: string; text: string }[]
@@ -49,8 +49,8 @@ function grammar(value: string) {
 
 function parseEntry(value: unknown): DictionaryEntry | undefined {
   const data = object(value)
-  const word = string(data.word)
-  if (!word || data.error || !Array.isArray(data.definition)) return
+  const headword = string(data.word)
+  if (!headword || data.error || !Array.isArray(data.definition)) return
 
   const phonetics: DictionaryEntry['phonetics'] = {}
   const marks = new Map<string, string>()
@@ -96,7 +96,7 @@ function parseEntry(value: unknown): DictionaryEntry | undefined {
     const form = object(value)
     return { label: string(form.type), text: string(form.text) }
   }).filter((form) => form.label && form.text) : []
-  return { word, senses, phonetics, forms }
+  return { headword, senses, phonetics, forms }
 }
 
 async function fetchEntry(query: string): Promise<LookupResult> {

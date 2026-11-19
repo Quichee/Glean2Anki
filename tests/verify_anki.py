@@ -46,11 +46,16 @@ def verify_card(collection, package):
     assert 'class="sense"' not in cards['otherword'].answer()
 
 
-def verify_audio(collection, first, next_package):
-    import_package(collection, first)
+def verify_audio(collection, missing, first, next_package):
+    import_package(collection, missing)
     (note_id,) = collection.find_notes('note:Glean2Anki')
     note = collection.get_note(note_id)
     (card,) = note.cards()
+    assert not card.question_av_tags()
+
+    import_package(collection, first)
+    assert collection.find_notes('note:Glean2Anki') == [note_id]
+    card = collection.get_card(card.id)
     (us,) = card.question_av_tags()
     assert us.filename.endswith('-us.mp3')
     assert (Path(collection.media.dir()) / us.filename).is_file()

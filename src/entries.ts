@@ -16,8 +16,8 @@ export interface Entry extends Capture {
   date: string
 }
 
-export function entryWord(capture: Capture) {
-  return capture.dictionary?.word || capture.selection
+export function entryDisplayText(capture: Capture) {
+  return capture.dictionary?.headword || capture.selection
 }
 
 const prefix = 'entry:'

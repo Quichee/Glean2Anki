@@ -111,6 +111,15 @@ test('保留跨行内标签的完整长原句，并只突出实际选择的词',
   })
 })
 
+test('把称谓缩写和后面的文本保留在同一个原句中', async () => {
+  await withReader('<p>The meeting can start. Dr. <span id="name">Smith</span> presents the report on Friday. Bring an extra copy.</p>', async (page, library) => {
+    await selectText(page, '#name')
+    await save(page)
+    await library.locator('summary').filter({ hasText: /^Smith$/ }).click()
+    await expect(library.locator('mark').locator('..')).toHaveText('Dr. Smith presents the report on Friday.')
+  })
+})
+
 async function downloadPackage(library: Page, label: string) {
   const downloadEvent = library.waitForEvent('download')
   await library.getByRole('button', { name: label, exact: true }).click()
@@ -196,31 +205,41 @@ test('Anki 牌组包携带可离线点播的英美音频，重导保留模板口
   await withReader('<p>The <span id="word">blankets</span> were folded.</p><p>Two <span id="second">blankets</span> were missing.</p>', async (page, library, context) => {
     await context.route('**/api/dictionary/en-cn/blankets', (route) => route.fulfill({ json: blanketEntry }))
     const accents: string[] = []
+    let available = false
     await context.route('https://dict.youdao.com/dictvoice?**', async (route) => {
       const parameters = new URL(route.request().url()).searchParams
       expect(parameters.get('audio')).toBe('blanket')
       const type = parameters.get('type')!
+      if (!available) {
+        await route.fulfill({ status: 404 })
+        return
+      }
       accents.push(type)
       await route.fulfill({ body: mp3Silence(type === '2' ? 10 : 15), contentType: 'audio/mpeg' })
     })
     await selectText(page, '#word')
     await save(page)
     await expect(library.locator('summary')).toHaveCount(1)
+    const missing = await downloadPackage(library, '导出全部')
+    available = true
     const first = await downloadPackage(library, '导出全部')
 
     await selectText(page, '#second')
     await save(page)
     await expect(library.locator('summary')).toHaveCount(2)
+    available = false
+    await library.reload()
     const next = await downloadPackage(library, '导出全部')
     const files = unzipSync(await readFile(next.file))
     const media = JSON.parse(Buffer.from(files.media).toString('utf8')) as Record<string, string>
-    expect(new Set(accents)).toEqual(new Set(['1', '2']))
+    expect(accents.sort()).toEqual(['1', '2'])
     expect(Object.values(media)).toHaveLength(2)
     expect(Object.values(media)).toEqual(expect.arrayContaining([expect.stringMatching(/-us\.mp3$/), expect.stringMatching(/-uk\.mp3$/)]))
 
     const { fields } = (await packageNotes(next.file))[0]
     expect(fields.filter((field) => field.startsWith('[sound:'))).toHaveLength(2)
-    expect(fields.some((field) => field.includes('<audio controls'))).toBe(true)
+    const controls = fields.find((field) => field.includes('<audio controls'))
+    expect(controls).toBeDefined()
     for (const archiveKey of Object.keys(media)) {
       const duration = await library.evaluate(async (bytes) => {
         const context = new OfflineAudioContext(2, 44_100, 44_100)
@@ -229,7 +248,33 @@ test('Anki 牌组包携带可离线点播的英美音频，重导保留模板口
       }, Array.from(files[archiveKey]))
       expect(duration).toBeGreaterThan(0)
     }
-    verifyInAnki('audio', first.file, next.file)
+    const manual = await library.evaluate(async ({ html, recordings }) => {
+      const container = document.createElement('div')
+      container.innerHTML = html
+      document.body.append(container)
+      const played: string[] = []
+      try {
+        for (const control of container.querySelectorAll('audio')) {
+          const name = control.getAttribute('src')!
+          const bytes = Uint8Array.from(recordings[name])
+          const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }))
+          try {
+            control.src = url
+            control.muted = true
+            await control.play()
+            played.push(name)
+          } finally {
+            control.pause()
+            URL.revokeObjectURL(url)
+          }
+        }
+      } finally {
+        container.remove()
+      }
+      return played
+    }, { html: controls!, recordings: Object.fromEntries(Object.entries(media).map(([key, name]) => [name, Array.from(files[key])])) })
+    expect(manual).toEqual(expect.arrayContaining(Object.values(media)))
+    verifyInAnki('audio', missing.file, first.file, next.file)
   })
 })
 
@@ -295,6 +340,18 @@ test('显示剑桥返回的词头和分开的义项，接口失败仍可收录',
     await page.getByRole('button', { name: '收录', exact: true }).click()
     await expect(library.locator('summary').filter({ hasText: /^unfamiliar$/ })).toBeVisible()
     expect(queries).toContain('unfamiliar')
+  })
+})
+
+test('词典连接中断时仍能保存选区和原句', async () => {
+  await withReader('<p>Try the <span id="word">blanket</span>.</p>', async (page, library, context) => {
+    await context.route('**/api/dictionary/en-cn/blanket', (route) => route.abort())
+    await selectText(page, '#word')
+    await page.getByRole('button', { name: '查词', exact: true }).click()
+    await expect(page.getByRole('status')).toHaveText('查词失败，可先收录。')
+    await page.getByRole('button', { name: '收录', exact: true }).click()
+    await library.locator('summary').filter({ hasText: /^blanket$/ }).click()
+    await expect(library.locator('mark').locator('..')).toHaveText('Try the blanket.')
   })
 })
 

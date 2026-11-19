@@ -21,13 +21,28 @@ function readingBlock(range: Range) {
   return element
 }
 
-function sentenceParts(text: string): Iterable<{ segment: string; index: number }> {
+function segmentSentences(text: string): Iterable<{ segment: string; index: number }> {
   if (typeof Intl.Segmenter === 'function') {
     return new Intl.Segmenter('en', { granularity: 'sentence' }).segment(text)
   }
   return Array.from(text.matchAll(/[^.!?…]+(?:[.!?…]+[”’"')\]]*(?=\s|$)|$)/g), (match) => ({
     segment: match[0], index: match.index,
   }))
+}
+
+const titleAbbreviation = /\b(?:Mr|Mrs|Ms|Mx|Dr|Prof|Rev|Hon|Capt|Col|Gen|Lt|Sgt|e\.g|i\.e)\.$/i
+
+function* sentenceParts(text: string) {
+  let current: { segment: string; index: number } | undefined
+  for (const part of segmentSentences(text)) {
+    if (current && titleAbbreviation.test(current.segment.trimEnd())) {
+      current.segment = text.slice(current.index, part.index + part.segment.length)
+    } else {
+      if (current) yield current
+      current = { segment: part.segment, index: part.index }
+    }
+  }
+  if (current) yield current
 }
 
 export function extractSentence(range: Range): OriginalSentence | undefined {
@@ -86,9 +101,14 @@ export function extractSentence(range: Range): OriginalSentence | undefined {
   }
 }
 
-export function appendSentence(element: HTMLElement, sentence: OriginalSentence) {
+export function splitOriginal(sentence: OriginalSentence) {
   const { text, start, end } = sentence
+  return { before: text.slice(0, start), selection: text.slice(start, end), after: text.slice(end) }
+}
+
+export function appendSentence(element: HTMLElement, sentence: OriginalSentence) {
+  const { before, selection, after } = splitOriginal(sentence)
   const highlight = document.createElement('mark')
-  highlight.textContent = text.slice(start, end)
-  element.append(text.slice(0, start), highlight, text.slice(end))
+  highlight.textContent = selection
+  element.append(before, highlight, after)
 }

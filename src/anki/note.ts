@@ -1,9 +1,10 @@
 import type { Sense } from '../dictionary'
-import { entryWord, type Entry } from '../entries'
+import { entryDisplayText, type Entry } from '../entries'
+import { splitOriginal } from '../sentence'
 import { sourceUrl } from '../source'
 import type { AudioFiles } from './audio'
 
-export const fieldNames = ['单词', '音标', '释义与例句', '词形', '原句', '来源', '美音音频', '英音音频', '发音点播']
+export const fieldNames = ['单词', '音标', '释义与例句', '词形', '原句', '来源', '美音音频', '英音音频', '发音点播'] as const
 
 export const frontTemplate = '<div class="headword">{{单词}}</div>\n{{美音音频}}'
 export const backTemplate = [
@@ -61,8 +62,8 @@ function renderPhonetics(phonetics: NonNullable<Entry['dictionary']>['phonetics'
 
 function renderOriginal(entry: Entry) {
   if (!entry.sentence) return ''
-  const { text, start, end } = entry.sentence
-  return `${escapeHtml(text.slice(0, start))}<mark>${escapeHtml(text.slice(start, end))}</mark>${escapeHtml(text.slice(end))}`
+  const { before, selection, after } = splitOriginal(entry.sentence)
+  return `${escapeHtml(before)}<mark>${escapeHtml(selection)}</mark>${escapeHtml(after)}`
 }
 
 function renderSource(entry: Entry) {
@@ -77,15 +78,16 @@ function audioControl(name: string | undefined, label: string) {
 
 export function noteFields(entry: Entry, audio: AudioFiles = {}) {
   const dictionary = entry.dictionary
-  return [
-    escapeHtml(entryWord(entry)),
-    dictionary ? renderPhonetics(dictionary.phonetics) : '',
-    dictionary?.senses.map(renderSense).join('') || '',
-    dictionary?.forms.map((form) => `${escapeHtml(form.label)} · ${escapeHtml(form.text)}`).join('<br>') || '',
-    renderOriginal(entry),
-    renderSource(entry),
-    audio.us ? `[sound:${audio.us}]` : '',
-    audio.uk ? `[sound:${audio.uk}]` : '',
-    audioControl(audio.us, '美音') + audioControl(audio.uk, '英音'),
-  ]
+  const fields: Record<(typeof fieldNames)[number], string> = {
+    单词: escapeHtml(entryDisplayText(entry)),
+    音标: dictionary ? renderPhonetics(dictionary.phonetics) : '',
+    释义与例句: dictionary?.senses.map(renderSense).join('') || '',
+    词形: dictionary?.forms.map((form) => `${escapeHtml(form.label)} · ${escapeHtml(form.text)}`).join('<br>') || '',
+    原句: renderOriginal(entry),
+    来源: renderSource(entry),
+    美音音频: audio.us ? `[sound:${audio.us.filename}]` : '',
+    英音音频: audio.uk ? `[sound:${audio.uk.filename}]` : '',
+    发音点播: audioControl(audio.us?.filename, '美音') + audioControl(audio.uk?.filename, '英音'),
+  }
+  return fieldNames.map((name) => fields[name])
 }

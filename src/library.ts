@@ -1,6 +1,6 @@
 import { extension } from './browser'
 import { createPackage } from './anki/package'
-import { entryWord, readEntries, type Entry } from './entries'
+import { entryDisplayText, readEntries, type Entry } from './entries'
 import { appendSentence } from './sentence'
 import { sourceUrl } from './source'
 
@@ -50,7 +50,7 @@ function render(entries: readonly Entry[]) {
     const words = document.createElement('ul')
     for (const entry of group) {
       const row = document.createElement('li')
-      const word = entryWord(entry)
+      const word = entryDisplayText(entry)
       const url = entry.source && sourceUrl(entry.source.url)
       if (entry.sentence || url) {
         const details = document.createElement('details')
@@ -133,7 +133,8 @@ async function refresh() {
 
 exportSelected.addEventListener('click', () => void exportPackage(savedEntries.filter((entry) => selectedDates.has(entry.date))))
 exportAll.addEventListener('click', () => void exportPackage(savedEntries))
-extension.storage.onChanged.addListener((_changes, area) => {
+extension.storage.onChanged?.addListener((_changes, area) => {
   if (area === 'local') void refresh()
 })
+window.addEventListener('focus', () => void refresh())
 void refresh()

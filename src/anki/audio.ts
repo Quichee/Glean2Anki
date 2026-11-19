@@ -1,11 +1,11 @@
 import type { Accent } from '../dictionary'
 import type { Entry } from '../entries'
 import { readResponse } from '../network'
+import { cachedRecording, rememberRecording } from './audio-cache'
 
-export type AudioFiles = Partial<Record<Accent, string>>
+export type AudioFiles = Partial<Record<Accent, { filename: string; acquiredAt: number }>>
 
 const accents = { us: '2', uk: '1' } as const
-const cache = new Map<string, Uint8Array>()
 let blockedUntil = 0
 
 async function fetchAudio(word: string, accent: Accent) {
@@ -13,7 +13,7 @@ async function fetchAudio(word: string, accent: Accent) {
   url.searchParams.set('audio', word)
   url.searchParams.set('type', accents[accent])
   const key = url.href
-  const cached = cache.get(key)
+  const cached = await cachedRecording(key)
   if (cached) return cached
   if (Date.now() < blockedUntil) return
 
@@ -28,9 +28,9 @@ async function fetchAudio(word: string, accent: Accent) {
     const id3 = bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33
     const frame = bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0
     if (bytes.length < 4 || (!id3 && !frame)) return
-    if (cache.size >= 128) cache.delete(cache.keys().next().value!)
-    cache.set(key, bytes)
-    return bytes
+    const recording = { bytes, acquiredAt: Date.now() }
+    await rememberRecording(key, recording)
+    return recording
   } catch {
     return undefined
   }
@@ -42,7 +42,7 @@ async function audioPrefix(word: string) {
 }
 
 export async function collectAudio(entries: readonly Entry[]) {
-  const words = [...new Set(entries.flatMap((entry) => entry.dictionary?.word ? [entry.dictionary.word] : []))]
+  const words = [...new Set(entries.flatMap((entry) => entry.dictionary?.headword ? [entry.dictionary.headword] : []))]
   const names = new Map<string, AudioFiles>()
   const files = new Map<string, Uint8Array>()
   for (let start = 0; start < words.length; start += 3) {
@@ -50,12 +50,12 @@ export async function collectAudio(entries: readonly Entry[]) {
       const [prefix, us, uk] = await Promise.all([audioPrefix(word), fetchAudio(word, 'us'), fetchAudio(word, 'uk')])
       const audio: AudioFiles = {}
       if (us) {
-        audio.us = `${prefix}-us.mp3`
-        files.set(audio.us, us)
+        audio.us = { filename: `${prefix}-us.mp3`, acquiredAt: us.acquiredAt }
+        files.set(audio.us.filename, us.bytes)
       }
       if (uk) {
-        audio.uk = `${prefix}-uk.mp3`
-        files.set(audio.uk, uk)
+        audio.uk = { filename: `${prefix}-uk.mp3`, acquiredAt: uk.acquiredAt }
+        files.set(audio.uk.filename, uk.bytes)
       }
       names.set(word, audio)
     }))

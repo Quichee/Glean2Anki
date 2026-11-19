@@ -1,7 +1,7 @@
 import initSqlJs from 'sql.js'
 import { strToU8, zipSync } from 'fflate'
 import { extension } from '../browser'
-import { entryWord, type Entry } from '../entries'
+import { entryDisplayText, type Entry } from '../entries'
 import { collectAudio } from './audio'
 import { backTemplate, cardStyles, fieldNames, frontTemplate, noteFields } from './note'
 
@@ -78,10 +78,13 @@ export async function createPackage(entries: readonly Entry[]) {
 
     for (const [index, entry] of entries.entries()) {
       const id = stamp + index
-      const modified = Math.floor(entry.createdAt / 1000)
-      const word = entryWord(entry)
+      const word = entryDisplayText(entry)
+      const pronunciations = audio.names.get(word)
+      const recordings = Object.values(pronunciations ?? {})
+      // Anki compares whole-second note timestamps when reimporting an existing GUID.
+      const modified = Math.floor(Math.max(entry.createdAt, ...recordings.map((item) => item.acquiredAt)) / 1000) + recordings.length
       db.run('INSERT INTO notes VALUES (?, ?, ?, ?, -1, ?, ?, ?, ?, 0, ?)', [
-        id, entry.id.replaceAll('-', ''), noteTypeId, modified, '', noteFields(entry, audio.names.get(word)).join('\x1f'),
+        id, entry.id.replaceAll('-', ''), noteTypeId, modified, '', noteFields(entry, pronunciations).join('\x1f'),
         word, await fieldChecksum(word), '',
       ])
       db.run('INSERT INTO cards VALUES (?, ?, ?, 0, ?, -1, 0, 0, ?, 0, 0, 0, 0, 0, 0, 0, 0, ?)', [

@@ -121,7 +121,7 @@ document.addEventListener('keydown', (event) => {
 lookup.addEventListener('pointerdown', (event) => event.preventDefault())
 
 function renderDefinitions(entry: DictionaryEntry) {
-  title.textContent = entry.word
+  title.textContent = entry.headword
   for (const sense of entry.senses) {
     const section = document.createElement('div')
     section.className = 'definition'
