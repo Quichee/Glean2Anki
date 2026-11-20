@@ -1,4 +1,4 @@
-import { readResponse } from './network'
+import { decodeHtmlEntities, readResponse } from './network'
 import type { TranslationProvider } from './preferences'
 
 export const pageTranslationMenu = 'translate-page'
@@ -31,18 +31,6 @@ async function translateRequest(url: string | URL, init: RequestInit, signal: Ab
   return JSON.parse(new TextDecoder().decode(await readResponse(response, 256_000)))
 }
 
-const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' }
-
-function decodeEntities(text: string) {
-  return text.replace(/&(#(?:x[\da-f]+|\d+)|amp|lt|gt|quot|apos|nbsp);/gi, (match, entity: string) => {
-    const normalized = entity.toLowerCase()
-    if (!normalized.startsWith('#')) return entities[normalized] ?? match
-    const hex = normalized.startsWith('#x')
-    const value = Number.parseInt(normalized.slice(hex ? 2 : 1), hex ? 16 : 10)
-    return value <= 0x10ffff ? String.fromCodePoint(value) : match
-  })
-}
-
 function validate(results: unknown[], count: number): string[] {
   if (results.length !== count || !results.every((value) => typeof value === 'string' && value.trim())) {
     throw new Error('翻译服务未返回完整译文。')
@@ -57,7 +45,7 @@ async function translateEdge(texts: string[], signal: AbortSignal) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   }, signal)
   const rows = Array.isArray(payload) ? payload.map((row) => row?.translations?.[0]?.text) : []
-  return validate(rows, texts.length).map(decodeEntities)
+  return validate(rows, texts.length).map(decodeHtmlEntities)
 }
 
 async function translateGoogle(texts: string[], signal: AbortSignal) {

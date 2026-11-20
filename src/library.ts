@@ -163,6 +163,7 @@ function entryCard(entry: Entry) {
   const title = document.createElement('h3')
   const word = entryDisplayText(entry)
   title.textContent = word
+  title.title = word
   header.append(title, iconButton(`删除 ${word}`, 'record-delete', () => void deleteEntries([entry]), true))
   card.append(header)
 
@@ -172,6 +173,13 @@ function entryCard(entry: Entry) {
     hint.className = 'sense-summary'
     showSenseSummary(hint, sense)
     card.append(hint)
+  }
+  if (entry.translation) {
+    const translation = document.createElement('p')
+    translation.className = 'entry-translation'
+    translation.lang = 'zh-CN'
+    translation.textContent = entry.translation
+    card.append(translation)
   }
   if (entry.sentence) {
     const original = document.createElement('p')

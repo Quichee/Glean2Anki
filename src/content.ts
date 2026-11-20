@@ -1,6 +1,6 @@
-import { extension, request } from './browser'
+import { extension, isOrionBuild, request } from './browser'
 import type { Accent, LookupResult, DictionaryEntry } from './dictionary'
-import { entriesChanged, type Capture } from './entries'
+import { entriesChanged, entryDisplayText, type Capture } from './entries'
 import { cardVisibility, dragCard, viewportBounds, type CardPosition } from './floating-card'
 import { attachHighlights } from './highlights'
 import { attachPageTranslation } from './page-translation'
@@ -10,6 +10,8 @@ import { appendSentence, extractSentence } from './sentence'
 import { senseContents, sensePartLabel } from './sense-view'
 import { sourcePage, sourceUrl } from './source'
 import { isTranslationOutput, translationOutput } from './translation-output'
+import { attachTranslationBall } from './translation-ball'
+import { maxParagraphLength, type TranslationResult } from './translation-service'
 import styles from './selection.css'
 
 const host = document.createElement('glean2anki-selection')
@@ -88,18 +90,17 @@ footer.append(status, actions)
 panel.append(header, body, footer)
 shadow.append(style, lookup, panel)
 document.documentElement.append(host)
-const setTranslationPreferences = attachPageTranslation()
+const pageTranslation = attachPageTranslation((active) => {
+  translationBall.setActive(active)
+  if (!isOrionBuild) void request({ action: 'page-translation-changed' }).catch(() => {})
+})
+const translationBall = attachTranslationBall(shadow, pageTranslation.toggle)
 const highlights = attachHighlights(shadow)
 let preferences = defaultPreferences
-const refreshPreferences = observePreferences((saved) => {
-  preferences = saved
-  setTranslationPreferences(saved)
-  highlights.setPreferences(saved)
-}, () => highlights.setPreferences(preferences))
-window.addEventListener('focus', () => void refreshPreferences())
 
 let range: Range | undefined
 let selection = ''
+let selectionNeedsTranslation = false
 let capture: Capture | undefined
 let captureRange: Range | undefined
 let updateTimer: ReturnType<typeof setTimeout>
@@ -110,8 +111,22 @@ let playing: AudioBufferSourceNode | undefined
 let audioVersion = 0
 let checking = 0
 let querying = false
+let translatingSelection = false
 let saving = false
 let resizeMotion: Animation | undefined
+
+const refreshPreferences = observePreferences((saved) => {
+  const englishChanged = preferences.showEnglish !== saved.showEnglish
+  preferences = saved
+  pageTranslation.setPreferences(saved)
+  translationBall.setPreferences(saved)
+  highlights.setPreferences(saved)
+  if (englishChanged && capture?.dictionary && !translatingSelection && !panel.hasAttribute('data-expanded')) {
+    renderSenses(capture)
+    positionCard()
+  }
+}, () => highlights.setPreferences(preferences))
+window.addEventListener('focus', () => void refreshPreferences())
 
 function hideLookup() {
   range = undefined
@@ -192,6 +207,10 @@ function readSelection() {
   }
   range = current.cloneRange()
   selection = text
+  selectionNeedsTranslation = !/^[\p{L}\p{M}]+(?:[-'’][\p{L}\p{M}]+)*$/u.test(text)
+  const label = selectionNeedsTranslation ? '翻译选区' : '查词'
+  lookup.setAttribute('aria-label', label)
+  lookup.title = label
   lookup.hidden = false
   positionLookup()
 }
@@ -271,14 +290,14 @@ function renderSenses(selected: Capture) {
   const senses = selected.dictionary?.senses ?? []
   detail.hidden = senses.length === 0
   if (!senses.length) return
-  const expanded = panel.hasAttribute('data-expanded')
+  const showEnglish = preferences.showEnglish || panel.hasAttribute('data-expanded')
   const group = document.createElement('div')
   group.setAttribute('role', 'radiogroup')
   group.setAttribute('aria-label', '所选义项')
   for (const [index, sense] of senses.entries()) {
-    if (!expanded && !sense.translation) continue
+    if (!showEnglish && !sense.translation) continue
     const row = document.createElement('label')
-    row.className = expanded ? 'sense-option' : 'sense-option compact-sense'
+    row.className = showEnglish ? 'sense-option' : 'sense-option compact-sense'
     const choice = document.createElement('input')
     choice.type = 'radio'
     choice.name = 'lookup-sense'
@@ -287,7 +306,7 @@ function renderSenses(selected: Capture) {
       if (choice.checked) selected.senseIndex = index
     })
     row.append(choice)
-    if (expanded) row.append(senseContents(sense))
+    if (showEnglish) row.append(senseContents(sense))
     else {
       const part = sensePartLabel(sense)
       const translation = document.createElement('span')
@@ -339,7 +358,12 @@ function speakerIcon() {
 }
 
 function renderPronunciation(entry: DictionaryEntry) {
-  title.textContent = entry.headword
+  if (entry.phonetics.default) {
+    const text = document.createElement('span')
+    text.className = 'phonetic-accent'
+    text.textContent = `/${entry.phonetics.default}/`
+    phonetics.append(text)
+  }
   for (const [accent, label] of [['us', '美'], ['uk', '英']] as const) {
     const ipa = entry.phonetics[accent]
     const item = document.createElement('span')
@@ -378,6 +402,7 @@ async function updateCollectionStatus(selected: Capture) {
 async function fetchDefinition(selected: Capture) {
   querying = true
   retry.hidden = true
+  retry.textContent = '重试查词'
   save.disabled = true
   status.textContent = '正在查词…'
   try {
@@ -386,6 +411,7 @@ async function fetchDefinition(selected: Capture) {
     if ('entry' in result) {
       selected.dictionary = result.entry
       selected.senseIndex = 0
+      title.textContent = entryDisplayText(selected)
       renderPronunciation(result.entry)
       renderSenses(selected)
       status.textContent = ''
@@ -402,6 +428,46 @@ async function fetchDefinition(selected: Capture) {
   await updateCollectionStatus(selected)
 }
 
+async function fetchSelectionTranslation(selected: Capture) {
+  querying = true
+  retry.hidden = true
+  retry.textContent = '重试翻译'
+  save.disabled = true
+  definitions.replaceChildren()
+  status.textContent = '正在翻译选区…'
+  try {
+    if (selected.selection.length > maxParagraphLength) throw new Error('选区太长，请分段翻译。')
+    const result = await request<TranslationResult>({
+      action: 'translate-paragraphs', provider: preferences.translationProvider, texts: [selected.selection],
+    })
+    if (capture !== selected) return
+    if ('error' in result) {
+      status.textContent = result.error
+      retry.hidden = false
+    } else {
+      selected.translation = result.translations[0]
+      const output = document.createElement('p')
+      output.className = 'selection-translation-text'
+      output.lang = 'zh-CN'
+      output.textContent = selected.translation
+      definitions.append(output)
+      status.textContent = ''
+    }
+  } catch {
+    if (capture !== selected) return
+    status.textContent = selected.selection.length > maxParagraphLength ? '选区太长，请分段翻译。' : '翻译暂不可用，请重试。'
+    retry.hidden = selected.selection.length > maxParagraphLength
+  }
+  querying = false
+  await updateCollectionStatus(selected)
+}
+
+function setTranslationPresentation(enabled: boolean) {
+  panel.ariaLabel = enabled ? '选区翻译结果' : '查词结果'
+  panel.toggleAttribute('data-selection-translation', enabled)
+  title.hidden = phonetics.hidden = audioStatus.hidden = enabled
+}
+
 lookup.addEventListener('click', (event) => {
   if (!event.isTrusted || !range) return
   const url = sourceUrl(window.location.href)
@@ -410,6 +476,8 @@ lookup.addEventListener('click', (event) => {
   capture = { selection, sentence, source: url ? { url, title: document.title } : undefined }
   captureRange = range.cloneRange()
   saving = false
+  translatingSelection = selectionNeedsTranslation
+  setTranslationPresentation(translatingSelection)
   showCollected(false)
   if (!cardPosition) {
     const rect = range.getBoundingClientRect()
@@ -425,19 +493,26 @@ lookup.addEventListener('click', (event) => {
   definitions.replaceChildren()
   resizeMotion?.cancel()
   const opening = panel.hidden || panel.hasAttribute('data-closing')
-  if (opening || preferences.defaultDetails) setDetailsExpanded(preferences.defaultDetails)
+  if (opening || translatingSelection) setDetailsExpanded(false)
   detail.hidden = true
   original.replaceChildren()
-  original.hidden = !sentence
-  if (sentence) appendSentence(original, sentence)
+  original.hidden = !sentence && !translatingSelection
+  if (translatingSelection) {
+    const highlight = document.createElement('mark')
+    highlight.textContent = selection
+    original.append(highlight)
+  } else if (sentence) appendSentence(original, sentence)
   body.scrollTop = 0
   lookupCard.show()
-  void fetchDefinition(capture)
+  if (translatingSelection) void fetchSelectionTranslation(capture)
+  else void fetchDefinition(capture)
   positionCard()
 })
 
 retry.addEventListener('click', (event) => {
-  if (event.isTrusted && capture) void fetchDefinition(capture)
+  if (!event.isTrusted || !capture) return
+  if (translatingSelection) void fetchSelectionTranslation(capture)
+  else void fetchDefinition(capture)
 })
 
 save.addEventListener('click', async (event) => {

@@ -3,6 +3,10 @@
   outline-offset: 2px;
 }
 
-:root[data-glean2anki-learning-mode] glean2anki-translation:not([role="status"]):not(:hover) {
+:root[data-glean2anki-learning-mode] glean2anki-translation:where(:not([role="status"], [data-glean2anki-revealed])) {
   filter: blur(5px);
+}
+
+@media (any-hover: hover) {
+  :root[data-glean2anki-learning-mode] glean2anki-translation:hover { filter: none; }
 }

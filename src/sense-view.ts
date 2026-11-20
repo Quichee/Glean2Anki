@@ -24,7 +24,11 @@ export function senseDefinition(sense: Sense) {
 
 export function senseContents(sense: Sense) {
   const content = document.createDocumentFragment()
-  content.append(senseDefinition(sense))
+  if (sense.definition) content.append(senseDefinition(sense))
+  else {
+    const part = sensePartLabel(sense)
+    if (part) content.append(part)
+  }
   if (sense.translation) {
     const chinese = document.createElement('span')
     chinese.className = 'sense-translation'

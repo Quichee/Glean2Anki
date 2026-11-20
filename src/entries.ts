@@ -10,17 +10,23 @@ export interface Capture {
   source?: Source
   dictionary?: DictionaryEntry
   senseIndex?: number
+  translation?: string
   anchor?: SelectionAnchor
 }
 
 export interface Entry extends Capture {
   id: string
   createdAt: number
+  updatedAt?: number
   date: string
 }
 
+function isMultiwordSelection(selection: string) {
+  return /\S\s+\S/u.test(selection)
+}
+
 export function entryDisplayText(capture: Capture) {
-  return capture.dictionary?.headword || capture.selection
+  return isMultiwordSelection(capture.selection) ? capture.selection : capture.dictionary?.headword || capture.selection
 }
 
 export function chosenSense(capture: Capture) {
@@ -61,8 +67,12 @@ function sameContext(first: Capture, second: Capture) {
   return Boolean(firstPage && firstPage === sourcePage(second.source?.url ?? ''))
 }
 
+async function matchingEntries(capture: Capture) {
+  return (await readEntries()).filter((entry) => sameWord(entry, capture) && sameContext(entry, capture))
+}
+
 export async function isCollected(capture: Capture) {
-  return (await readEntries()).some((entry) => sameWord(entry, capture) && sameContext(entry, capture))
+  return (await matchingEntries(capture)).some((entry) => !capture.translation || entry.translation)
 }
 
 function writeEntryChange<T>(change: () => Promise<T>) {
@@ -73,7 +83,13 @@ function writeEntryChange<T>(change: () => Promise<T>) {
 
 export function saveEntry(capture: Capture) {
   return writeEntryChange(async () => {
-    if (await isCollected(capture)) return 'duplicate' as const
+    const matches = await matchingEntries(capture)
+    if (matches.length) {
+      if (!capture.translation || matches.some((entry) => entry.translation)) return 'duplicate' as const
+      const entry: Entry = { ...matches[0], translation: capture.translation, updatedAt: Date.now() }
+      await saveLocal({ [prefix + entry.id]: entry })
+      return 'saved' as const
+    }
     const createdAt = Date.now()
     const entry: Entry = { ...capture, id: crypto.randomUUID(), createdAt, date: localDate(createdAt) }
     await saveLocal({ [prefix + entry.id]: entry })

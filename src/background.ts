@@ -75,6 +75,11 @@ if (extension.contextMenus && extension.runtime.getManifest().permissions?.inclu
   extension.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId === pageTranslationMenu && tab?.id !== undefined) void updateTranslationMenu(tab.id, 'toggle-page-translation')
   })
+  extension.runtime.onMessage.addListener((message: { action?: string }, sender, reply) => {
+    if (message?.action !== 'page-translation-changed' || !sender.tab?.active || sender.tab.id === undefined) return
+    void updateTranslationMenu(sender.tab.id, 'page-translation-status').then(() => reply(true))
+    return true
+  })
   extension.tabs.onActivated.addListener(({ tabId }) => void updateTranslationMenu(tabId, 'page-translation-status'))
   extension.tabs.onUpdated.addListener((tabId, change, tab) => {
     if (tab.active && change.status === 'complete') void updateTranslationMenu(tabId, 'page-translation-status')

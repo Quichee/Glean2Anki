@@ -10,6 +10,10 @@ export const highlightColors = {
 
 type HighlightColor = keyof typeof highlightColors
 export type TranslationProvider = 'edge' | 'google'
+export interface FloatingBallPosition {
+  side: 'left' | 'right'
+  height: number
+}
 
 export function isTranslationProvider(value: unknown): value is TranslationProvider {
   return value === 'edge' || value === 'google'
@@ -18,33 +22,47 @@ export function isTranslationProvider(value: unknown): value is TranslationProvi
 export interface Preferences {
   highlightWords: boolean
   highlightColor: HighlightColor
-  defaultDetails: boolean
+  showEnglish: boolean
   translationProvider: TranslationProvider
   paragraphTranslation: boolean
   learningMode: boolean
+  floatingBall: boolean
+  floatingBallPosition: FloatingBallPosition
 }
 
 export const defaultPreferences: Preferences = {
   highlightWords: true,
   highlightColor: 'amber',
-  defaultDetails: false,
+  showEnglish: false,
   translationProvider: 'edge',
   paragraphTranslation: false,
   learningMode: false,
+  floatingBall: true,
+  floatingBallPosition: { side: 'right', height: 0.86 },
 }
 
 const keys = {
   highlightWords: 'setting:highlight-words',
   highlightColor: 'setting:highlight-color',
-  defaultDetails: 'setting:default-details',
+  showEnglish: 'setting:show-english',
   translationProvider: 'setting:translation-provider',
   paragraphTranslation: 'setting:paragraph-translation',
   learningMode: 'setting:learning-mode',
+  floatingBall: 'setting:floating-ball',
+  floatingBallPosition: 'setting:floating-ball-position',
 } satisfies Record<keyof Preferences, string>
-const storageKeys = Object.values(keys)
+const previousEnglishKey = 'setting:default-details'
+const storageKeys = [...Object.values(keys), previousEnglishKey]
 
 function isHighlightColor(value: unknown): value is HighlightColor {
   return typeof value === 'string' && Object.hasOwn(highlightColors, value)
+}
+
+function ballPosition(value: unknown): FloatingBallPosition {
+  if (value && typeof value === 'object' && 'side' in value && 'height' in value
+      && (value.side === 'left' || value.side === 'right') && typeof value.height === 'number'
+      && value.height >= 0 && value.height <= 1) return { side: value.side, height: value.height }
+  return defaultPreferences.floatingBallPosition
 }
 
 export function savePreference<K extends keyof Preferences>(name: K, value: Preferences[K]) {
@@ -60,15 +78,17 @@ export function observePreferences(change: (preferences: Preferences) => void, r
       if (version !== revision) return
       const highlightWords = values[keys.highlightWords]
       const highlightColor = values[keys.highlightColor]
-      const defaultDetails = values[keys.defaultDetails]
+      const showEnglish = values[keys.showEnglish] ?? values[previousEnglishKey]
       const translationProvider = values[keys.translationProvider]
       change({
         highlightWords: typeof highlightWords === 'boolean' ? highlightWords : defaultPreferences.highlightWords,
         highlightColor: isHighlightColor(highlightColor) ? highlightColor : defaultPreferences.highlightColor,
-        defaultDetails: typeof defaultDetails === 'boolean' ? defaultDetails : defaultPreferences.defaultDetails,
+        showEnglish: typeof showEnglish === 'boolean' ? showEnglish : defaultPreferences.showEnglish,
         translationProvider: isTranslationProvider(translationProvider) ? translationProvider : defaultPreferences.translationProvider,
         paragraphTranslation: values[keys.paragraphTranslation] === true,
         learningMode: values[keys.learningMode] === true,
+        floatingBall: values[keys.floatingBall] !== false,
+        floatingBallPosition: ballPosition(values[keys.floatingBallPosition]),
       })
     } catch {
       if (version === revision) readFailed?.()

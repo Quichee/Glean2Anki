@@ -80,10 +80,11 @@ export async function createPackage(entries: readonly Entry[]) {
     for (const [index, entry] of entries.entries()) {
       const id = stamp + index
       const word = entryDisplayText(entry)
-      const pronunciations = audio.names.get(word)
+      const headword = entry.dictionary?.headword
+      const pronunciations = headword ? audio.names.get(headword) : undefined
       const recordings = Object.values(pronunciations ?? {})
       // Anki compares whole-second note timestamps when reimporting an existing GUID.
-      const modified = Math.floor(Math.max(entry.createdAt, ...recordings.map((item) => item.acquiredAt)) / 1000) + recordings.length
+      const modified = Math.floor(Math.max(entry.updatedAt ?? entry.createdAt, ...recordings.map((item) => item.acquiredAt)) / 1000) + recordings.length
       db.run('INSERT INTO notes VALUES (?, ?, ?, ?, -1, ?, ?, ?, ?, 0, ?)', [
         id, entry.id.replaceAll('-', ''), noteTypeId, modified, '', noteFields(entry, pronunciations).join('\x1f'),
         word, await fieldChecksum(word), '',

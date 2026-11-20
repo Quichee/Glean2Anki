@@ -82,7 +82,7 @@ export function attachHighlights(shadow: ShadowRoot) {
     active = entry
     heading.textContent = entryDisplayText(entry)
     const sense = chosenSense(entry)
-    body.replaceChildren(sense ? senseContents(sense) : '暂无释义')
+    body.replaceChildren(sense ? senseContents(sense) : entry.translation || '暂无释义')
   }
 
   function closePreview() {

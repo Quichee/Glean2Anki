@@ -1,3 +1,4 @@
+import { isOrionBuild } from './browser'
 import { highlightColors, isTranslationProvider, observePreferences, savePreference, type Preferences } from './preferences'
 
 export function initSettingsPanel() {
@@ -8,7 +9,8 @@ export function initSettingsPanel() {
   const settingsContent = settings.querySelector<HTMLElement>('.settings-content')!
   const back = settings.querySelector<HTMLButtonElement>('#settings-back')!
   const highlight = settings.querySelector<HTMLInputElement>('#highlight-words')!
-  const details = settings.querySelector<HTMLInputElement>('#default-details')!
+  const english = settings.querySelector<HTMLInputElement>('#show-english')!
+  const ball = settings.querySelector<HTMLInputElement>('#floating-ball')!
   const colors = settings.querySelector<HTMLFieldSetElement>('#highlight-colors')!
   const provider = settings.querySelector<HTMLSelectElement>('#translation-provider')!
   const paragraph = settings.querySelector<HTMLInputElement>('#paragraph-translation')!
@@ -24,12 +26,14 @@ export function initSettingsPanel() {
 
   const refresh = observePreferences((preferences) => {
     highlight.checked = preferences.highlightWords
-    details.checked = preferences.defaultDetails
+    english.checked = preferences.showEnglish
+    ball.checked = preferences.floatingBall
     provider.value = preferences.translationProvider
-    paragraph.checked = preferences.paragraphTranslation
+    paragraph.checked = !isOrionBuild && preferences.paragraphTranslation
     learning.checked = preferences.learningMode
     for (const [name, swatch] of swatches) swatch.checked = name === preferences.highlightColor
-    highlight.disabled = details.disabled = colors.disabled = provider.disabled = paragraph.disabled = learning.disabled = false
+    highlight.disabled = english.disabled = ball.disabled = colors.disabled = provider.disabled = learning.disabled = false
+    paragraph.disabled = isOrionBuild
     showFeedback('')
   }, () => showFeedback('无法读取设置，请重试。'))
 
@@ -60,7 +64,8 @@ export function initSettingsPanel() {
   }
   colors.append(options)
   highlight.addEventListener('change', () => void save('highlightWords', highlight.checked))
-  details.addEventListener('change', () => void save('defaultDetails', details.checked))
+  english.addEventListener('change', () => void save('showEnglish', english.checked))
+  ball.addEventListener('change', () => void save('floatingBall', ball.checked))
 
   provider.addEventListener('change', () => {
     if (isTranslationProvider(provider.value)) void save('translationProvider', provider.value)

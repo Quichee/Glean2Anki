@@ -1,4 +1,4 @@
-import { extension, request } from './browser'
+import { extension, isOrionBuild, request } from './browser'
 import { defaultPreferences, type Preferences } from './preferences'
 import { walkReadingText } from './sentence'
 import { sourcePage } from './source'
@@ -55,13 +55,16 @@ function addTranslation(block: HTMLElement, text: string, error: boolean) {
     fontSize: error ? '0.85em' : style.fontSize, lineHeight: style.lineHeight, color: style.color,
   })
   const parent = block.parentElement
-  if (block.matches('li, figcaption, [slot]') || (parent && /flex|grid/.test(getComputedStyle(parent).display))) {
+  // Search results can flip both the link wrapper and its heading to reorder the title.
+  const flippedHeading = /^H[1-6]$/.test(block.tagName) && style.transform !== 'none'
+    && new DOMMatrixReadOnly(style.transform).m22 < 0
+  if (flippedHeading || block.matches('li, figcaption, [slot]') || (parent && /flex|grid/.test(getComputedStyle(parent).display))) {
     block.append(output)
   } else block.after(output)
   return output
 }
 
-export function attachPageTranslation() {
+export function attachPageTranslation(activeChanged: (active: boolean) => void) {
   let preferences = defaultPreferences
   let page = sourcePage(location.href)
   let active = false
@@ -89,6 +92,7 @@ export function attachPageTranslation() {
   }
 
   function stop() {
+    const wasActive = active
     generation++
     running = active = pageFailed = false
     window.clearTimeout(refreshTimer)
@@ -101,6 +105,7 @@ export function attachPageTranslation() {
     for (const { output } of paragraphs.values()) output?.remove()
     paragraphs.clear()
     mutations.disconnect()
+    if (wasActive) activeChanged(false)
   }
 
   function checkPage() {
@@ -203,28 +208,32 @@ export function attachPageTranslation() {
     running = false
   }
 
-  extension.runtime.onMessage.addListener((message: { action?: string }, _sender, reply) => {
+  function toggle() {
     checkPage()
-    if (message?.action === 'toggle-page-translation') {
-      if (active) stop()
-      else {
-        active = true
-        watchContent()
-        refresh()
-      }
-      reply(active)
-    } else if (message?.action === 'page-translation-status') reply(active)
+    if (active) stop()
+    else {
+      active = true
+      watchContent()
+      refresh()
+      activeChanged(true)
+    }
+    return active
+  }
+
+  extension.runtime.onMessage.addListener((message: { action?: string }, _sender, reply) => {
+    if (message?.action === 'toggle-page-translation') reply(toggle())
+    else if (message?.action === 'page-translation-status') { checkPage(); reply(active) }
   })
 
   document.addEventListener('pointerover', (event) => {
-    if (preferences.paragraphTranslation && event.pointerType === 'mouse') showOutline(paragraphAt(event))
+    if (!isOrionBuild && preferences.paragraphTranslation && event.pointerType === 'mouse') showOutline(paragraphAt(event))
   }, { capture: true, passive: true })
   document.addEventListener('pointerout', (event) => {
     if (event.pointerType === 'mouse' && !event.relatedTarget) showOutline()
   }, { capture: true, passive: true })
 
   document.addEventListener('click', (event) => {
-    if (!preferences.paragraphTranslation || !event.isTrusted || !event.ctrlKey || event.button !== 0
+    if (isOrionBuild || !preferences.paragraphTranslation || !event.isTrusted || !event.ctrlKey || event.button !== 0
         || event.shiftKey || event.altKey || event.metaKey || event.defaultPrevented) return
     const block = paragraphAt(event)
     if (!block) return
@@ -247,9 +256,20 @@ export function attachPageTranslation() {
     }
   }, true)
 
-  return (saved: Preferences) => {
+  document.addEventListener('pointerup', (event) => {
+    if (!preferences.learningMode || event.pointerType !== 'touch') return
+    if (event.target instanceof Element && event.target.matches('glean2anki-translation:not([role="status"])')) {
+      event.target.toggleAttribute('data-glean2anki-revealed')
+    }
+  })
+
+  function setPreferences(saved: Preferences) {
+    const resetLearning = preferences.learningMode && !saved.learningMode
     preferences = saved
-    if (!saved.paragraphTranslation) showOutline()
+    if (isOrionBuild || !saved.paragraphTranslation) showOutline()
     document.documentElement.toggleAttribute('data-glean2anki-learning-mode', saved.learningMode)
+    if (resetLearning) for (const { output } of paragraphs.values()) output?.removeAttribute('data-glean2anki-revealed')
   }
+
+  return { toggle, setPreferences }
 }

@@ -1,6 +1,7 @@
 const browser = (globalThis as typeof globalThis & { browser?: typeof chrome }).browser
 const promises = Boolean(browser?.runtime?.id)
 export const extension = promises ? browser! : chrome
+export const isOrionBuild = extension.runtime.getManifest().action?.default_popup === 'launcher.html'
 
 function withCallback<T>(start: (finish: (value: T) => void) => void): Promise<T> {
   return new Promise((resolve, reject) => {
