@@ -3,7 +3,8 @@ import { strToU8, zipSync } from 'fflate'
 import { extension } from '../browser'
 import { entryDisplayText, type Entry } from '../entries'
 import { collectAudio } from './audio'
-import { backTemplate, cardStyles, fieldNames, frontTemplate, noteFields } from './note'
+import { fieldNames, noteFields } from './note'
+import { backTemplate, cardStyles, frontTemplate } from './template'
 
 const noteTypeId = 1762000521931
 const deckId = 1762000521932

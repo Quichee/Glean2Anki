@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { unzipSync } from 'fflate'
 import initSqlJs from 'sql.js'
+import type { Entry } from '../src/entries'
 
 const blanketEntry = {
   word: 'blanket',
@@ -60,7 +61,7 @@ async function selectText(page: Page, selector: string, start = 0, end?: number)
 async function save(page: Page) {
   await page.getByRole('button', { name: '查词', exact: true }).click()
   await page.getByRole('button', { name: '收录', exact: true }).click()
-  await expect(page.getByRole('status')).toHaveText('已收录')
+  await expect(page.getByRole('button', { name: '已收录', exact: true })).toBeDisabled()
 }
 
 async function withReader(html: string, run: (page: Page, library: Page, context: BrowserContext) => Promise<void>, target: 'chrome' | 'orion' = 'chrome') {
@@ -87,11 +88,55 @@ async function withReader(html: string, run: (page: Page, library: Page, context
   }
 }
 
+test('鼠标划词后在选区右上方显示圆形查词按钮，贴近窗口边缘时仍可点击', async () => {
+  await withReader('<p style="margin-top:120px">Closed for <span id="word">maintenance</span>.</p><span id="edge" style="position:fixed;top:4px;right:4px">blanket</span>', async (page, _library, context) => {
+    await context.route('**/api/dictionary/en-cn/maintenance', (route) => route.fulfill({ json: {
+      word: 'maintenance', definition: [{ pos: 'noun', text: 'Keeping something in good condition.', translation: '维护' }],
+    } }))
+    const word = (await page.locator('#word').boundingBox())!
+    const middle = word.y + word.height / 2
+    await page.mouse.move(word.x + 1, middle)
+    await page.mouse.down()
+    await page.mouse.move(word.x + word.width - 1, middle, { steps: 10 })
+    await page.mouse.up()
+
+    const bubble = page.getByRole('button', { name: '查词', exact: true })
+    await expect(bubble).toBeVisible()
+    const selected = await page.evaluate(() => getSelection()!.getRangeAt(0).getBoundingClientRect().toJSON())
+    const above = (await bubble.boundingBox())!
+    expect(above.x).toBeGreaterThan(selected.right)
+    expect(above.y + above.height).toBeLessThan(selected.top)
+    expect(above.width).toBe(above.height)
+    expect(above.width).toBe(24)
+    await expect(bubble).toHaveCSS('border-radius', '50%')
+    const glyph = (await bubble.locator('svg').boundingBox())!
+    expect(glyph.width).toBeLessThan(above.width)
+    expect(glyph.x + glyph.width / 2).toBeCloseTo(above.x + above.width / 2, 0)
+    expect(glyph.y + glyph.height / 2).toBeCloseTo(above.y + above.height / 2, 0)
+    await bubble.hover()
+    await expect(bubble).toHaveCSS('background-color', 'rgb(15, 118, 110)')
+    await expect(bubble.locator('svg')).toHaveCSS('stroke', 'rgb(255, 255, 255)')
+
+    await bubble.click()
+    await expect(page.getByText('维护', { exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+
+    await selectText(page, '#edge')
+    await expect(bubble).toBeVisible()
+    const fallback = (await bubble.boundingBox())!
+    const edge = (await page.locator('#edge').boundingBox())!
+    expect(fallback.y).toBeGreaterThan(edge.y + edge.height)
+    expect(fallback.x + fallback.width).toBeLessThan(page.viewportSize()!.width)
+    await bubble.click()
+    await expect(page.getByRole('heading', { name: 'blanket' })).toBeVisible()
+  })
+})
+
 test('保留跨行内标签的完整长原句，并只突出实际选择的词', async () => {
   const beginning = 'The blankets wind around and around him, trapping his limbs further and nearly stuffing themselves in his mouth, before he manages to get his head free and notices the '
   const ending = ' still folded under the largest book on the table that he had dragged into the narrow hallway the night before.'
   const sample = ' wind around and around him, trapping his limbs further and nearly stuffing themselves in his mouth, before he manages to get his head free.'
-  await withReader(`<title>Reading sample</title><p>First sentence. ${beginning}<a href="#"><strong id="word">blankets</strong></a>${ending} Final sentence.</p><p>The <b id="sample">blankets</b>${sample}</p><p id="fragment">fragment</p>`, async (page, library) => {
+  await withReader(`<title>Reading sample</title><p>First sentence. ${beginning}<a href="#"><strong id="word">blankets</strong></a>${ending} Final sentence.</p><p><b id="sample">The</b> blankets${sample}</p><p id="fragment">fragment</p>`, async (page, library) => {
     await selectText(page, '#word')
     await save(page)
     await library.locator('summary').filter({ hasText: /^blankets$/ }).click()
@@ -123,7 +168,6 @@ test('把称谓缩写和后面的文本保留在同一个原句中', async () =>
 async function downloadPackage(library: Page, label: string) {
   const downloadEvent = library.waitForEvent('download')
   await library.getByRole('button', { name: label, exact: true }).click()
-  await expect(library.getByText(/^已生成 \d+ 条记录。$/)).toBeVisible()
   const download = await downloadEvent
   return { file: await download.path(), name: download.suggestedFilename() }
 }
@@ -146,16 +190,31 @@ function verifyInAnki(scenario: string, ...packages: string[]) {
   if (python) execFileSync(python, ['-B', 'tests/verify_anki.py', scenario, ...packages], { stdio: 'inherit' })
 }
 
+async function addHistoricalDuplicate(library: Page, date: string) {
+  await library.evaluate(async (date) => {
+    const values = await chrome.storage.local.get(null)
+    const saved = Object.entries(values).find(([key]) => key.startsWith('entry:'))?.[1] as Entry
+    const id = crypto.randomUUID()
+    const dictionary = saved.dictionary && { ...saved.dictionary, word: saved.dictionary.headword, headword: undefined }
+    await chrome.storage.local.set({ [`entry:${id}`]: { ...saved, id, date, dictionary } })
+  }, date)
+}
+
 test('按日期导出 Anki 牌组包，重复导出保持笔记标识', async () => {
-  await withReader('<p>Pick the <span id="word">blanket</span>.</p><p>Take the <span id="second">blanket</span>.</p>', async (page, library, context) => {
+  await withReader('<p>Pick the <span id="word">blanket</span>.</p>', async (page, library, context) => {
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker')
-    for (const [day, selector] of [[1, '#word'], [2, '#second']] as const) {
-      await worker.evaluate((timestamp) => { Date.now = () => timestamp }, new Date(2026, 5, day, 12).getTime())
-      await selectText(page, selector)
-      await save(page)
-    }
-    await library.getByRole('checkbox', { name: '2026-06-01' }).check()
-    const selected = await downloadPackage(library, '导出所选日期')
+    await worker.evaluate((timestamp) => { Date.now = () => timestamp }, new Date(2026, 5, 1, 12).getTime())
+    await selectText(page, '#word')
+    await save(page)
+    await addHistoricalDuplicate(library, '2026-06-02')
+    const firstDay = library.locator('.date-group').filter({ has: library.getByRole('heading', { name: '2026-06-01' }) })
+    const secondDay = library.locator('.date-group').filter({ has: library.getByRole('heading', { name: '2026-06-02' }) })
+    await library.getByRole('button', { name: '展开全部 2026-06-01' }).click()
+    await expect(firstDay.locator('details[open]')).toHaveCount(1)
+    await expect(secondDay.locator('details[open]')).toHaveCount(0)
+    await library.getByRole('button', { name: '收起全部 2026-06-01' }).click()
+    await expect(library.locator('#entries details[open]')).toHaveCount(0)
+    const selected = await downloadPackage(library, '导出 2026-06-01')
     const all = await downloadPackage(library, '导出全部')
     expect(selected.name).toMatch(/\.apkg$/)
     const selectedNotes = await packageNotes(selected.file)
@@ -164,7 +223,340 @@ test('按日期导出 Anki 牌组包，重复导出保持笔记标识', async ()
     expect(allNotes.map((note) => note.fields[0])).toEqual(['blanket', 'blanket'])
     expect(new Set(allNotes.map((note) => note.guid)).size).toBe(2)
     expect(allNotes.map((note) => note.guid)).toContain(selectedNotes[0].guid)
+    await expect(library.getByRole('link', { name: '下载牌组包' })).toHaveCount(0)
+    await expect(library.getByText(/^已生成 \d+ 条记录。$/)).toHaveCount(0)
     verifyInAnki('dates', selected.file, all.file)
+  })
+})
+
+test('切回词本时，首次点击即可展开或收起日期记录', async () => {
+  await withReader('<p>Pick the <span id="word">blanket</span>.</p>', async (page, library) => {
+    await selectText(page, '#word')
+    await save(page)
+
+    for (const label of ['展开全部', '收起全部']) {
+      const button = library.getByRole('button', { name: new RegExp(label) })
+      await expect(button).toBeVisible()
+      const bounds = (await button.boundingBox())!
+      await library.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+      await library.mouse.down()
+      await library.evaluate(async () => {
+        window.dispatchEvent(new Event('focus'))
+        // 等焦点触发的存储读取完成后再松开鼠标。
+        await chrome.storage.local.get(null)
+      })
+      await library.mouse.up()
+      await expect(library.locator('#entries details[open]')).toHaveCount(label === '展开全部' ? 1 : 0)
+    }
+  })
+})
+
+test('选择一个义项，缩略状态标出中译，词本支持改选并继续导出全部义项', async () => {
+  await withReader('<p>Pick the <span id="word">blanket</span>.</p>', async (page, library, context) => {
+    await context.route('**/api/dictionary/en-cn/blanket', (route) => route.fulfill({ json: blanketEntry }))
+    await selectText(page, '#word')
+    await page.getByRole('button', { name: '查词', exact: true }).click()
+    const panel = page.getByRole('region', { name: '查词结果' })
+    await expect(panel.getByText('毯子', { exact: true })).toBeVisible()
+    await expect(panel.getByText('覆盖层', { exact: true })).toBeVisible()
+    await expect(panel.getByText('A layer that covers something.')).toBeHidden()
+    await expect(panel.getByText('毯子', { exact: true })).toHaveAttribute('aria-current', 'true')
+    await expect(panel).toHaveCSS('opacity', '1')
+    const compactBounds = (await panel.boundingBox())!
+    await panel.getByRole('button', { name: '详情' }).click()
+    await expect(panel).toHaveCSS('width', '420px')
+    const detailBounds = (await panel.boundingBox())!
+    expect({ x: detailBounds.x, y: detailBounds.y }).toEqual({ x: compactBounds.x, y: compactBounds.y })
+    const first = panel.getByRole('radio', { name: /A thick cover/ })
+    const second = panel.getByRole('radio', { name: /A layer/ })
+    await expect(first).toBeChecked()
+    await panel.getByText(/A layer that covers something/).click()
+    await expect(second).toBeChecked()
+    await expect(first).not.toBeChecked()
+    await panel.getByRole('button', { name: '关闭', exact: true }).click()
+    await expect(panel.getByText('覆盖层', { exact: true })).toHaveAttribute('aria-current', 'true')
+    await expect(panel.getByText('A layer that covers something.')).toBeHidden()
+    await panel.getByRole('button', { name: '收录', exact: true }).click()
+    const record = library.locator('#entries li').filter({ hasText: 'blanket' })
+    const summary = record.locator('summary')
+    await expect(summary.getByText('noun', { exact: true })).toBeVisible()
+    await expect(summary.getByText('覆盖层', { exact: true })).toBeVisible()
+    await summary.getByText('blanket', { exact: true }).click()
+    await record.getByRole('button', { name: '更改义项' }).click()
+    await record.getByRole('combobox', { name: '所选义项' }).selectOption({ label: 'noun · 毯子' })
+    await record.getByRole('button', { name: '保存义项' }).click()
+    await expect(summary.getByText('毯子', { exact: true })).toBeVisible()
+    await library.reload()
+    await expect(summary.getByText('毯子', { exact: true })).toBeVisible()
+    const exported = await downloadPackage(library, '导出全部')
+    const [note] = await packageNotes(exported.file)
+    expect(note.fields[2]).toContain('A thick cover for warmth.')
+    expect(note.fields[2]).toContain('A layer that covers something.')
+  })
+})
+
+test('网页只高亮划选的位置，刷新后恢复并显示改选后的释义预览', async () => {
+  await withReader('<p>Pick the <span id="other">blanket</span>.</p><p>Later that day.</p><p>Pick the <span id="word">blanket</span>.</p>', async (page, library, context) => {
+    await context.route('**/api/dictionary/en-cn/blanket', (route) => route.fulfill({ json: blanketEntry }))
+    await selectText(page, '#word')
+    await save(page)
+    await page.getByRole('button', { name: '关闭查词卡片' }).click()
+    const highlight = page.getByRole('button', { name: '查看释义 blanket' })
+    await expect(highlight).toHaveCount(1)
+    const word = (await page.locator('#word').boundingBox())!
+    expect((await highlight.boundingBox())!.y).toBeCloseTo(word.y, 0)
+
+    await page.reload()
+    await expect(highlight).toHaveCount(1)
+    await page.evaluate(() => { location.hash = 'reading' })
+    await expect(highlight).toHaveCount(1)
+    expect((await highlight.boundingBox())!.y).toBeCloseTo(word.y, 0)
+    const preview = page.getByRole('region', { name: '释义预览' })
+    await page.locator('#other').click()
+    await expect(preview).toBeHidden()
+    await page.locator('#word').click()
+    await expect(preview.getByText('A thick cover for warmth.', { exact: false })).toBeVisible()
+    await expect(preview.getByRole('button')).toHaveCount(0)
+
+    await library.locator('summary').getByText('blanket', { exact: true }).click()
+    await library.getByRole('button', { name: '更改义项' }).click()
+    await library.getByRole('combobox', { name: '所选义项' }).selectOption({ label: 'noun · 覆盖层' })
+    await library.getByRole('button', { name: '保存义项' }).click()
+    await expect(preview.getByText('覆盖层', { exact: true })).toBeVisible()
+
+    const heading = (await preview.getByRole('heading').boundingBox())!
+    await page.mouse.move(heading.x + 15, heading.y + 8)
+    await page.mouse.down()
+    await page.mouse.move(heading.x + 85, heading.y + 48, { steps: 5 })
+    await page.mouse.up()
+    expect((await preview.boundingBox())!.x).toBeGreaterThan(heading.x + 30)
+    await page.mouse.click(900, 20)
+    await expect(preview).toBeHidden()
+
+    await page.locator('#word').click()
+    await expect(preview).toBeVisible()
+    await page.mouse.move(900, 20)
+    await expect(preview).toBeHidden({ timeout: 6500 })
+
+    await library.getByRole('button', { name: '删除 blanket' }).click()
+    await expect(highlight).toHaveCount(0)
+  })
+})
+
+test('旧记录显示默认义项和暂无释义，遇到重复原句时跳过高亮', async () => {
+  await withReader('<p>Pick the blanket.</p><p>Pick the blanket.</p><p>Bring the <span id="quilt">quilt</span> along.</p><p>Hold the <span id="cover">cover</span> here.</p>', async (page, library) => {
+    await library.evaluate(async (url) => {
+      const base = { date: '2026-06-01', createdAt: Date.now(), source: { url, title: 'Reading sample' } }
+      const entries: Entry[] = [
+        { ...base, id: 'ambiguous', selection: 'blanket', sentence: { text: 'Pick the blanket.', start: 9, end: 16 } },
+        { ...base, id: 'quilt', selection: 'quilt', sentence: { text: 'Bring the quilt along.', start: 10, end: 15 },
+          dictionary: { headword: 'quilt', phonetics: {}, forms: [], senses: [
+            { partOfSpeech: 'noun', grammar: '', definition: 'A warm bed cover.', translation: '被子', examples: [] },
+          ] } },
+        { ...base, id: 'cover', selection: 'cover', sentence: { text: 'Hold the cover here.', start: 9, end: 14 } },
+      ]
+      await chrome.storage.local.set(Object.fromEntries(entries.map((entry) => [`entry:${entry.id}`, entry])))
+    }, page.url())
+    await expect(library.locator('summary').getByText('默认义项')).toBeVisible()
+    await expect(page.getByRole('button', { name: '查看释义 quilt' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '查看释义 blanket' })).toHaveCount(0)
+    await page.locator('#quilt').click()
+    const preview = page.getByRole('region', { name: '释义预览' })
+    await expect(preview.getByText('默认义项')).toBeVisible()
+    await expect(preview.getByText('被子')).toBeVisible()
+    await page.locator('#cover').click()
+    await expect(preview.getByText('暂无释义')).toBeVisible()
+  })
+})
+
+test('跨换行划选的短语能恢复高亮，并从任一行打开释义预览', async () => {
+  await withReader('<p id="phrase">sit<br><span id="last">down</span></p>', async (page) => {
+    await page.locator('#phrase').evaluate((element) => {
+      const range = document.createRange()
+      range.selectNodeContents(element)
+      const selection = window.getSelection()!
+      selection.removeAllRanges()
+      selection.addRange(range)
+    })
+    await save(page)
+    await page.reload()
+    await expect(page.getByRole('button', { name: '查看释义 sit down' })).toBeVisible()
+    await page.locator('#last').click()
+    await expect(page.getByRole('region', { name: '释义预览' }).getByRole('heading', { name: 'sit down' })).toBeVisible()
+  })
+})
+
+test('高亮随滚动容器裁剪，原选区被移除后不会跳到别处', async () => {
+  await withReader('<div id="scroll" style="margin-top:100px;height:25px;overflow:auto"><div id="old">Original <span id="word">blanket</span> is here</div><div style="height:90px">More text</div></div><p id="new">Another section.</p>', async (page) => {
+    await selectText(page, '#word')
+    await save(page)
+    const highlight = page.getByRole('button', { name: '查看释义 blanket' })
+    await expect(highlight).toBeVisible()
+    await page.locator('#scroll').evaluate((element) => { element.scrollTop = 40 })
+    await expect(highlight).toBeHidden()
+    await page.locator('#scroll').evaluate((element) => { element.scrollTop = 0 })
+    await expect(highlight).toBeVisible()
+    await page.evaluate(() => {
+      document.querySelector('#old')!.textContent = 'This content was removed.'
+      document.querySelector('#new')!.textContent = 'A different section has a blanket'
+    })
+    await expect(highlight).toHaveCount(0)
+  })
+})
+
+test('独立查词卡拖动后能换词，英美音标分列且收录按钮固定', async () => {
+  await withReader('<div style="margin:100px 0">The <span id="word">blanket</span> is warm.</div><p>Another <span id="next">layer</span> is ready.</p>', async (page, _library, context) => {
+    await context.route('**/api/dictionary/en-cn/blanket', (route) => route.fulfill({ json: {
+      ...blanketEntry, pronunciation: [{ lang: 'us', pron: '/same/' }, { lang: 'uk', pron: '/same/' }],
+      definition: Array.from({ length: 14 }, (_, index) => ({ text: `Definition ${index}`, translation: `释义 ${index}` })),
+    } }))
+    await context.route('**/api/dictionary/en-cn/layer', (route) => route.fulfill({ json: {
+      word: 'layer', pronunciation: [{ lang: 'uk', pron: '/leɪə/' }], definition: [{ text: 'A covering.' }],
+    } }))
+    const audioRequests: string[] = []
+    await context.route('https://dict.youdao.com/dictvoice?**', (route) => {
+      const accent = new URL(route.request().url()).searchParams.get('type')!
+      audioRequests.push(accent)
+      return route.fulfill({ body: accent === '1' ? wavSilence() : Buffer.from('not a recording'), contentType: 'audio/mpeg' })
+    })
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker')
+    const firstTime = Date.now()
+    await worker.evaluate((value) => { Date.now = () => value }, firstTime)
+    await selectText(page, '#word')
+    await page.getByRole('button', { name: '查词', exact: true }).click()
+    await expect(page.getByText('美 /same/')).toBeVisible()
+    await expect(page.getByText('英 /same/')).toBeVisible()
+    await expect(page.getByRole('button', { name: '播放英' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: '播放美' })).toHaveAttribute('title', '发音暂不可用')
+    await expect(page.getByRole('button', { name: '播放美' })).toBeDisabled()
+    await page.getByRole('button', { name: '播放英' }).click()
+    expect([...audioRequests].sort()).toEqual(['1', '2'])
+    const panel = page.getByRole('region', { name: '查词结果' })
+    await expect(panel).toHaveCSS('opacity', '1')
+    const title = (await page.getByRole('heading', { name: 'blanket' }).boundingBox())!
+    const initial = (await panel.boundingBox())!
+    await page.mouse.move(title.x + 4, title.y + 9)
+    await page.mouse.down()
+    await page.mouse.move(title.x + 124, title.y + 49, { steps: 8 })
+    await page.mouse.up()
+    const moved = (await panel.boundingBox())!
+    expect(moved.x).toBeGreaterThan(initial.x + 100)
+    expect(moved.y).toBeGreaterThan(initial.y + 25)
+    const saveButton = page.getByRole('button', { name: '收录', exact: true })
+    const beforeScroll = await saveButton.boundingBox()
+    await expect(panel.locator('.panel-body')).toHaveCSS('scrollbar-width', 'none')
+    await panel.locator('.panel-body').evaluate((element) => { element.scrollTop = element.scrollHeight })
+    expect(await saveButton.boundingBox()).toEqual(beforeScroll)
+    await page.mouse.click(900, 20)
+    await expect(panel).toBeVisible()
+
+    await worker.evaluate((value) => { Date.now = () => value }, firstTime + 4000)
+    await selectText(page, '#next')
+    await expect(page.getByRole('heading', { name: 'blanket' })).toBeVisible()
+    await page.getByRole('button', { name: '查词', exact: true }).click()
+    await expect(page.getByText('英 /leɪə/')).toBeVisible()
+    await expect(page.getByText(/^美 \//)).toHaveCount(0)
+    const updated = (await panel.boundingBox())!
+    expect({ x: updated.x, y: updated.y }).toEqual({ x: moved.x, y: moved.y })
+    await page.getByRole('button', { name: '关闭查词卡片' }).click()
+    await expect(panel).toBeHidden()
+  })
+})
+
+test('按词头和原句去重，跨页保留首次收录，允许同词异句和同句异词', async () => {
+  await withReader('<p>The <span id="first">Blankets</span> were folded.</p><p><span id="verb">Pick</span> the <span id="second">blanket</span>.</p>', async (page, library, context) => {
+    await context.route('**/api/dictionary/en-cn/blanket*', (route) => route.fulfill({ json: blanketEntry }))
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker')
+    const firstTime = Date.now()
+    await worker.evaluate((value) => { Date.now = () => value }, firstTime)
+    await selectText(page, '#first')
+    await save(page)
+    await addHistoricalDuplicate(library, '2026-06-01')
+
+    await worker.evaluate((value) => { Date.now = () => value }, firstTime + 4000)
+    await selectText(page, '#second')
+    await page.getByRole('button', { name: '查词', exact: true }).click()
+    await expect(page.getByRole('button', { name: '收录', exact: true })).toBeEnabled()
+    await page.getByRole('button', { name: '收录', exact: true }).click()
+    await selectText(page, '#verb')
+    await save(page)
+
+    await page.goto(page.url() + '?copy')
+    await selectText(page, '#first')
+    await page.getByRole('button', { name: '查词', exact: true }).click()
+    const saved = page.getByRole('button', { name: '已收录', exact: true })
+    await expect(saved).toBeDisabled()
+    const deletions = library.getByRole('button', { name: '删除 blanket', exact: true })
+    await expect(deletions).toHaveCount(3)
+    await deletions.nth(1).click()
+    await expect(deletions).toHaveCount(2)
+    await expect(saved).toBeDisabled()
+    await deletions.last().click()
+    await expect(page.getByRole('button', { name: '收录', exact: true })).toBeEnabled()
+
+    const secondTab = await context.newPage()
+    await secondTab.goto(library.url())
+    const capture = (tab: Page, selection: string, url = 'https://example.test/a', text?: string) =>
+      tab.evaluate((capture) => chrome.runtime.sendMessage({ action: 'save', capture }), {
+        selection, source: { url, title: '' }, sentence: text ? { text, start: 0, end: selection.length } : undefined,
+      })
+    const outcomes = await Promise.all([capture(library, 'Race  word'), capture(secondTab, 'race word')])
+    expect(outcomes.map((result) => result.outcome).sort()).toEqual(['duplicate', 'saved'])
+    expect((await capture(library, 'race word', 'https://example.test/a#section')).outcome).toBe('duplicate')
+    expect((await capture(library, 'race word', 'https://example.test/b')).outcome).toBe('saved')
+    expect((await capture(library, 'race word', 'https://example.test/a', 'Race word appeared.')).outcome).toBe('saved')
+    await expect(library.getByRole('button', { name: /^删除 race\s+word$/i })).toHaveCount(3)
+    const words = await library.evaluate(async () => {
+      const text = 'They ran and run every day.'
+      const first = await chrome.runtime.sendMessage({ action: 'save', capture: {
+        selection: 'ran', dictionary: { headword: 'run' }, sentence: { text, start: 5, end: 8 },
+      } })
+      const second = await chrome.runtime.sendMessage({ action: 'save', capture: {
+        selection: 'run', sentence: { text, start: 13, end: 16 },
+      } })
+      return [first.outcome, second.outcome]
+    })
+    expect(words).toEqual(['saved', 'saved'])
+  })
+})
+
+test('词本直接删除一条收录，勾选日期后批量删除需要确认', async () => {
+  await withReader('<p id="one">First word</p><p id="two">Second word</p><p id="three">Third word</p><p id="four">Fourth word</p>', async (page, library, context) => {
+    await expect(library.getByRole('heading', { name: '暂无收录' })).toBeVisible()
+    await library.getByLabel('设置', { exact: true }).click()
+    await expect(library.getByText('暂无设置')).toBeVisible()
+    const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker')
+    for (const [day, selector] of [[1, '#one'], [1, '#two'], [2, '#three'], [3, '#four']] as const) {
+      await worker.evaluate((timestamp) => { Date.now = () => timestamp }, new Date(2026, 5, day, 12).getTime())
+      await selectText(page, selector)
+      await save(page)
+    }
+    const confirmation = library.getByRole('dialog')
+    await library.getByRole('button', { name: '删除 First word', exact: true }).click()
+    await expect(library.getByText('暂无设置')).toBeHidden()
+    await expect(confirmation).toBeHidden()
+    await expect(library.getByText('First word', { exact: true })).toHaveCount(0)
+    await expect(library.getByText('Second word', { exact: true })).toBeVisible()
+    await expect(library.getByRole('button', { name: '删除 2026-06-01', exact: true })).toHaveCount(0)
+    await library.getByRole('checkbox', { name: '2026-06-01' }).check()
+    await library.getByRole('button', { name: '批量删除' }).click()
+    await expect(confirmation).toContainText('2026-06-01 的 1 条')
+    await confirmation.getByRole('button', { name: '取消' }).click()
+    await expect(library.getByText('Second word', { exact: true })).toBeVisible()
+    await library.getByRole('button', { name: '批量删除' }).click()
+    await confirmation.getByRole('button', { name: '确认删除' }).click()
+    await expect(library.getByRole('heading', { name: '2026-06-01' })).toHaveCount(0)
+
+    await library.getByRole('checkbox', { name: '2026-06-02' }).check()
+    await library.getByRole('button', { name: '批量删除' }).click()
+    await expect(confirmation).toContainText('2026-06-02 的 1 条')
+    await confirmation.getByRole('button', { name: '确认删除' }).click()
+    await expect(library.getByText('Third word', { exact: true })).toHaveCount(0)
+    await expect(library.getByText('Fourth word', { exact: true })).toBeVisible()
+    await library.getByRole('checkbox', { name: '2026-06-03' }).check()
+    await library.getByRole('button', { name: '批量删除' }).click()
+    await confirmation.getByRole('button', { name: '确认删除' }).click()
+    await expect(library.getByRole('heading', { name: '暂无收录' })).toBeVisible()
   })
 })
 
@@ -201,8 +593,25 @@ function mp3Silence(frameCount: number) {
   return Buffer.concat(Array.from({ length: frameCount }, () => frame))
 }
 
+function wavSilence() {
+  const wav = Buffer.alloc(44 + 8000)
+  wav.write('RIFF')
+  wav.writeUInt32LE(wav.length - 8, 4)
+  wav.write('WAVEfmt ', 8)
+  wav.writeUInt32LE(16, 16)
+  wav.writeUInt16LE(1, 20)
+  wav.writeUInt16LE(1, 22)
+  wav.writeUInt32LE(16000, 24)
+  wav.writeUInt32LE(32000, 28)
+  wav.writeUInt16LE(2, 32)
+  wav.writeUInt16LE(16, 34)
+  wav.write('data', 36)
+  wav.writeUInt32LE(wav.length - 44, 40)
+  return wav
+}
+
 test('Anki 牌组包携带可离线点播的英美音频，重导保留模板口音', async () => {
-  await withReader('<p>The <span id="word">blankets</span> were folded.</p><p>Two <span id="second">blankets</span> were missing.</p>', async (page, library, context) => {
+  await withReader('<p>The <span id="word">blankets</span> were folded.</p>', async (page, library, context) => {
     await context.route('**/api/dictionary/en-cn/blankets', (route) => route.fulfill({ json: blanketEntry }))
     const accents: string[] = []
     let available = false
@@ -215,18 +624,17 @@ test('Anki 牌组包携带可离线点播的英美音频，重导保留模板口
         return
       }
       accents.push(type)
-      await route.fulfill({ body: mp3Silence(type === '2' ? 10 : 15), contentType: 'audio/mpeg' })
+      await route.fulfill({ body: type === '1' ? wavSilence() : mp3Silence(10), contentType: 'audio/mpeg' })
     })
     await selectText(page, '#word')
     await save(page)
-    await expect(library.locator('summary')).toHaveCount(1)
+    await expect(library.locator('#entries summary')).toHaveCount(1)
     const missing = await downloadPackage(library, '导出全部')
     available = true
     const first = await downloadPackage(library, '导出全部')
 
-    await selectText(page, '#second')
-    await save(page)
-    await expect(library.locator('summary')).toHaveCount(2)
+    await addHistoricalDuplicate(library, '2026-06-02')
+    await expect(library.locator('#entries summary')).toHaveCount(2)
     available = false
     await library.reload()
     const next = await downloadPackage(library, '导出全部')
@@ -234,7 +642,7 @@ test('Anki 牌组包携带可离线点播的英美音频，重导保留模板口
     const media = JSON.parse(Buffer.from(files.media).toString('utf8')) as Record<string, string>
     expect(accents.sort()).toEqual(['1', '2'])
     expect(Object.values(media)).toHaveLength(2)
-    expect(Object.values(media)).toEqual(expect.arrayContaining([expect.stringMatching(/-us\.mp3$/), expect.stringMatching(/-uk\.mp3$/)]))
+    expect(Object.values(media)).toEqual(expect.arrayContaining([expect.stringMatching(/-us\.mp3$/), expect.stringMatching(/-uk\.wav$/)]))
 
     const { fields } = (await packageNotes(next.file))[0]
     expect(fields.filter((field) => field.startsWith('[sound:'))).toHaveLength(2)
@@ -257,7 +665,7 @@ test('Anki 牌组包携带可离线点播的英美音频，重导保留模板口
         for (const control of container.querySelectorAll('audio')) {
           const name = control.getAttribute('src')!
           const bytes = Uint8Array.from(recordings[name])
-          const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/mpeg' }))
+          const url = URL.createObjectURL(new Blob([bytes], { type: name.endsWith('.wav') ? 'audio/wav' : 'audio/mpeg' }))
           try {
             control.src = url
             control.muted = true
@@ -319,16 +727,16 @@ test('显示剑桥返回的词头和分开的义项，接口失败仍可收录',
     })
 
     await selectText(page, '#word')
-    await page.getByRole('button', { name: '查词' }).click()
+    await page.getByRole('button', { name: '查词', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'detect', exact: true })).toBeVisible()
     await expect(page.getByText('察觉')).toBeVisible()
     await expect(page.getByText('探测')).toBeVisible()
     expect(queries).toEqual(['detected'])
     await page.getByRole('button', { name: '收录', exact: true }).click()
-    await expect(library.locator('summary').filter({ hasText: /^detect$/ })).toBeVisible()
+    await expect(library.locator('summary').getByText('detect', { exact: true })).toBeVisible()
 
     await selectText(page, '#missing')
-    await page.getByRole('button', { name: '查词' }).click()
+    await page.getByRole('button', { name: '查词', exact: true }).click()
     const status = page.getByRole('status')
     await expect(status).toHaveText(/查询间隔|未找到/)
     if ((await status.textContent())?.includes('查询间隔')) {
@@ -373,9 +781,9 @@ test('Orion 安装包包含独立词本入口，触控流程可下载 Anki 牌�
     await selectText(page, '#word')
     await page.getByRole('button', { name: '查词', exact: true }).tap()
     await page.getByRole('button', { name: '收录', exact: true }).tap()
-    await expect(page.getByRole('status')).toHaveText('已收录')
+    await expect(page.getByRole('button', { name: '已收录', exact: true })).toBeDisabled()
     await independent.bringToFront()
-    await expect(independent.locator('summary')).toHaveText('blanket')
+    await expect(independent.locator('#entries summary')).toHaveText('blanket')
     await independent.getByRole('button', { name: '导出全部' }).tap()
     const link = independent.getByRole('link', { name: '下载牌组包' })
     await expect(link).toBeVisible()
@@ -412,7 +820,8 @@ test('主动收录单词和短语，在重开 Chrome 后仍按日期独立显示
     await selectText(page, '#phrase')
     await save(page)
     await selectText(page, '#word')
-    await save(page)
+    await page.getByRole('button', { name: '查词', exact: true }).click()
+    await expect(page.getByRole('button', { name: '已收录', exact: true })).toBeDisabled()
     await context.close()
     context = undefined
 
@@ -421,7 +830,7 @@ test('主动收录单词和短语，在重开 Chrome 后仍按日期独立显示
     const reopenedLibrary = await context.newPage()
     await reopenedLibrary.goto(`${reopened.baseUrl}/library.html`)
     await expect(reopenedLibrary.getByRole('heading', { name: /^\d{4}-\d\d-\d\d$/ })).toHaveCount(1)
-    await expect(reopenedLibrary.locator('summary').filter({ hasText: /^blanket$/ })).toHaveCount(2)
+    await expect(reopenedLibrary.locator('summary').filter({ hasText: /^blanket$/ })).toHaveCount(1)
     await expect(reopenedLibrary.locator('summary').filter({ hasText: /^sit down$/ })).toBeVisible()
   } finally {
     await context?.close()

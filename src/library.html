@@ -8,18 +8,39 @@
     <script src="library.js" defer></script>
   </head>
   <body>
-    <main>
+    <main class="library-panel">
       <header class="library-header">
-        <h1>词本</h1>
-        <div id="export-actions" class="export-actions" hidden>
-          <button type="button" id="export-selected" disabled>导出所选日期</button>
-          <button type="button" id="export-all">导出全部</button>
+        <div class="library-title">
+          <h1>词本</h1>
+          <details class="settings">
+            <summary class="icon-button" aria-label="设置" title="设置">⚙</summary>
+            <div class="settings-popover">暂无设置</div>
+          </details>
         </div>
-        <p id="export-status" class="export-status" aria-live="polite" hidden></p>
+        <div id="export-actions" class="export-actions" hidden>
+          <button type="button" id="export-all">导出全部</button>
+          <button type="button" id="delete-selected" class="danger" disabled>批量删除</button>
+        </div>
+        <p id="operation-status" class="operation-status" aria-live="polite" hidden></p>
         <a id="download" class="download" hidden>下载牌组包</a>
       </header>
-      <p class="empty" id="status" role="status">正在读取…</p>
+      <p class="muted" id="status" role="status">正在读取…</p>
+      <section id="empty" class="empty-card" hidden>
+        <span class="empty-symbol" aria-hidden="true">▤</span>
+        <h2>暂无收录</h2>
+        <p>在网页上划选英文，收录后就会出现在这里。</p>
+      </section>
       <div id="entries"></div>
+      <dialog id="confirm-delete" aria-labelledby="delete-title" aria-describedby="delete-message">
+        <form method="dialog">
+          <h2 id="delete-title">确认删除</h2>
+          <p id="delete-message"></p>
+          <div class="dialog-actions">
+            <button value="cancel" autofocus>取消</button>
+            <button class="danger danger-primary" value="delete">确认删除</button>
+          </div>
+        </form>
+      </dialog>
     </main>
   </body>
 </html>

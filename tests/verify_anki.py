@@ -36,6 +36,8 @@ def verify_card(collection, package):
     cards = {note.fields[0]: note.cards()[0] for note in notes}
     assert 'blanket</div>' in cards['blanket'].question()
     answer = cards['blanket'].answer()
+    assert 'blanket</div>' in answer
+    assert answer.count('class="card-separator"') == 2
     assert answer.count('class="sense"') == 2
     first = answer.index('A thick cover for warmth.')
     second = answer.index('A layer that covers something.')
@@ -60,14 +62,16 @@ def verify_audio(collection, missing, first, next_package):
     assert us.filename.endswith('-us.mp3')
     assert (Path(collection.media.dir()) / us.filename).is_file()
     assert len(card.answer_av_tags()) == 0
+    assert card.question().count('<audio controls') == 2
     assert card.answer().count('<audio controls') == 2
+    assert 'g2a-play' in card.question() and 'g2a-play' in card.answer()
     assert card.autoplay()
 
     model = collection.models.by_name('Glean2Anki')
     model['tmpls'][0]['qfmt'] = model['tmpls'][0]['qfmt'].replace('美音音频', '英音音频')
     collection.models.update_dict(model)
     (uk,) = collection.get_card(card.id).question_av_tags()
-    assert uk.filename.endswith('-uk.mp3') and (Path(collection.media.dir()) / uk.filename).is_file()
+    assert uk.filename.endswith('-uk.wav') and (Path(collection.media.dir()) / uk.filename).is_file()
     import_package(collection, next_package)
     notes = [collection.get_note(nid) for nid in collection.find_notes('note:Glean2Anki')]
     assert len(notes) == 2 and all(n.cards()[0].question_av_tags()[0].filename == uk.filename for n in notes)

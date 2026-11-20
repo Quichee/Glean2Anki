@@ -27,3 +27,7 @@ export function saveLocal(items: Record<string, unknown>): Promise<void> {
 export function readLocal(): Promise<Record<string, unknown>> {
   return promises ? extension.storage.local.get(null) : withCallback((finish) => extension.storage.local.get(null, finish))
 }
+
+export function removeLocal(keys: string[]): Promise<void> {
+  return promises ? extension.storage.local.remove(keys) : withCallback((finish) => extension.storage.local.remove(keys, finish))
+}

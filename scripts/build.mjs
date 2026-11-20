@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 import { strToU8, zipSync } from 'fflate'
+import { backTemplate, cardStyles, frontTemplate } from '../src/anki/template.ts'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const version = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')).version
@@ -20,7 +21,8 @@ const manifest = {
 
 const chromeDir = join(root, 'dist', 'chrome')
 const orionDir = join(root, 'dist', 'orion')
-await Promise.all([mkdir(chromeDir, { recursive: true }), mkdir(orionDir, { recursive: true })])
+const templateDir = join(root, 'dist', 'anki-template')
+await Promise.all([chromeDir, orionDir, templateDir].map((directory) => mkdir(directory, { recursive: true })))
 
 await build({
   absWorkingDir: root,
@@ -63,6 +65,9 @@ await Promise.all([
   writeFile(join(chromeDir, 'manifest.json'), JSON.stringify(chromeManifest, null, 2) + '\n'),
   writeFile(join(orionDir, 'manifest.json'), orionJson),
   writeFile(join(orionDir, 'launcher.html'), launcher),
+  writeFile(join(templateDir, '正面.html'), frontTemplate + '\n'),
+  writeFile(join(templateDir, '背面.html'), backTemplate + '\n'),
+  writeFile(join(templateDir, '样式.css'), cardStyles + '\n'),
   ...assets.map(async (name) => {
     const bytes = await readFile(join(chromeDir, name))
     archive[name] = bytes

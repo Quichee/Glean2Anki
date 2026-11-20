@@ -6,35 +6,6 @@ import type { AudioFiles } from './audio'
 
 export const fieldNames = ['单词', '音标', '释义与例句', '词形', '原句', '来源', '美音音频', '英音音频', '发音点播'] as const
 
-export const frontTemplate = '<div class="headword">{{单词}}</div>\n{{美音音频}}'
-export const backTemplate = [
-  '{{#音标}}<div class="phonetics">{{音标}}</div>{{/音标}}',
-  '{{#发音点播}}<div class="pronunciations">{{发音点播}}</div>{{/发音点播}}',
-  '{{释义与例句}}',
-  '{{#词形}}<section class="forms"><div class="label">相关</div>{{词形}}</section>{{/词形}}',
-  '{{#原句}}<div class="original">{{原句}}</div>{{/原句}}',
-  '{{#来源}}<div class="source">{{来源}}</div>{{/来源}}',
-].join('\n')
-export const cardStyles = `
-.card { font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-align: left; overflow-wrap: anywhere; }
-.headword { padding: 8px 4px; text-align: center; font-size: 28px; line-height: 1.25; letter-spacing: -.02em; font-weight: 600; }
-.phonetics { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 12px; font-size: 14px; opacity: .7; }
-.pronunciations { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 14px; }
-.pronunciations label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; }
-.pronunciations audio { width: 155px; height: 30px; }
-.label { margin: 0 0 4px; font-size: 11px; letter-spacing: .08em; opacity: .65; }
-.sense { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid rgba(128, 128, 128, .28); }
-.sense p { margin: 0 0 10px; }
-.sense p:last-child { margin-bottom: 0; }
-.sense blockquote { margin: 0 0 6px; padding-left: 10px; border-left: 2px solid rgba(128, 128, 128, .42); }
-.translation { font-size: .9em; opacity: .76; }
-.forms { margin-bottom: 14px; }
-.original { margin: 10px 0 6px; font-size: 14px; font-style: italic; }
-.original mark { color: inherit; background: rgba(162, 200, 107, .35); }
-.source { font-size: 13px; }
-.source a { color: inherit; text-decoration: none; border-bottom: 1px solid currentColor; opacity: .72; }
-`
-
 const entities: Record<string, string> = {
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '[': '&#91;', ']': '&#93;', '\x1f': ' ',
 }
@@ -56,8 +27,7 @@ function renderSense(sense: Sense) {
 
 function renderPhonetics(phonetics: NonNullable<Entry['dictionary']>['phonetics']) {
   const { us, uk } = phonetics
-  if (us && us === uk) return `/${escapeHtml(us)}/`
-  return [us && `<span>美音 /${escapeHtml(us)}/</span>`, uk && `<span>英音 /${escapeHtml(uk)}/</span>`].filter(Boolean).join('')
+  return [us && `<span>美 /${escapeHtml(us)}/</span>`, uk && `<span>英 /${escapeHtml(uk)}/</span>`].filter(Boolean).join('')
 }
 
 function renderOriginal(entry: Entry) {
@@ -87,7 +57,7 @@ export function noteFields(entry: Entry, audio: AudioFiles = {}) {
     来源: renderSource(entry),
     美音音频: audio.us ? `[sound:${audio.us.filename}]` : '',
     英音音频: audio.uk ? `[sound:${audio.uk.filename}]` : '',
-    发音点播: audioControl(audio.us?.filename, '美音') + audioControl(audio.uk?.filename, '英音'),
+    发音点播: audioControl(audio.us?.filename, '美') + audioControl(audio.uk?.filename, '英'),
   }
   return fieldNames.map((name) => fields[name])
 }

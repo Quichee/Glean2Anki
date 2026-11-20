@@ -4,7 +4,7 @@ export interface OriginalSentence {
   end: number
 }
 
-const boundary = '\u0000'
+export const readingBoundary = '\u0000'
 const nonReading = 'script, style, template, noscript, textarea, select, input, iframe, [hidden], glean2anki-selection'
 
 function isBlock(display: string) {
@@ -45,6 +45,27 @@ function* sentenceParts(text: string) {
   if (current) yield current
 }
 
+export function walkReadingText(root: Element, readText: (node: Text) => void, breakText: () => void) {
+  function read(node: Node) {
+    if (node instanceof Text) {
+      readText(node)
+      return
+    }
+    if (!(node instanceof Element) || node.matches(nonReading)) return
+    const style = getComputedStyle(node)
+    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return
+    if (node.tagName === 'BR') {
+      breakText()
+      return
+    }
+    const breaksText = node !== root && isBlock(style.display)
+    if (breaksText) breakText()
+    for (const child of node.childNodes) read(child)
+    if (breaksText) breakText()
+  }
+  read(root)
+}
+
 export function extractSentence(range: Range): OriginalSentence | undefined {
   const root = readingBlock(range)
   if (!root) return
@@ -52,39 +73,23 @@ export function extractSentence(range: Range): OriginalSentence | undefined {
   let start = -1
   let end = -1
 
-  function read(node: Node) {
-    if (node instanceof Text) {
-      if (range.intersectsNode(node) && range.comparePoint(node, 0) <= 0 && range.comparePoint(node, node.length) >= 0) {
-        const from = node === range.startContainer ? range.startOffset : 0
-        const to = node === range.endContainer ? range.endOffset : node.length
-        if (from < to) {
-          if (start < 0) start = text.length + from
-          end = text.length + to
-        }
+  walkReadingText(root, (node) => {
+    if (range.intersectsNode(node) && range.comparePoint(node, 0) <= 0 && range.comparePoint(node, node.length) >= 0) {
+      const from = node === range.startContainer ? range.startOffset : 0
+      const to = node === range.endContainer ? range.endOffset : node.length
+      if (from < to) {
+        if (start < 0) start = text.length + from
+        end = text.length + to
       }
-      text += node.data
-      return
     }
-    if (!(node instanceof Element) || node.matches(nonReading)) return
-    const style = getComputedStyle(node)
-    if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse') return
-    if (node.tagName === 'BR') {
-      text += boundary
-      return
-    }
-    const breaksText = node !== root && isBlock(style.display)
-    if (breaksText) text += boundary
-    for (const child of node.childNodes) read(child)
-    if (breaksText) text += boundary
-  }
-
-  read(root)
+    text += node.data
+  }, () => { text += readingBoundary })
   if (start < 0) return
   while (start < end && /\s/.test(text[start])) start++
   while (end > start && /\s/.test(text[end - 1])) end--
   if (start === end) return
-  const before = start > 0 ? text.lastIndexOf(boundary, start - 1) + 1 : 0
-  const separator = text.indexOf(boundary, start)
+  const before = start > 0 ? text.lastIndexOf(readingBoundary, start - 1) + 1 : 0
+  const separator = text.indexOf(readingBoundary, start)
   const after = separator === -1 ? text.length : separator
   if (end > after) return
 
