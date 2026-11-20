@@ -12,11 +12,12 @@ const manifest = {
   name: 'Glean2Anki',
   version,
   description: '收录英文网页词句并导出到 Anki。',
-  permissions: ['storage'],
-  host_permissions: ['https://dictionary-api.eliaschen.dev/*', 'https://dict.youdao.com/*'],
+  permissions: ['storage', 'contextMenus'],
+  host_permissions: ['https://dictionary-api.eliaschen.dev/*', 'https://dict.youdao.com/*',
+    'https://edge.microsoft.com/*', 'https://clients5.google.com/*'],
   content_security_policy: { extension_pages: "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'" },
   action: { default_title: '打开词本' },
-  content_scripts: [{ matches: ['https://*/*', 'http://*/*'], js: ['content.js'] }],
+  content_scripts: [{ matches: ['https://*/*', 'http://*/*'], css: ['translation.css'], js: ['content.js'] }],
 }
 
 const chromeDir = join(root, 'dist', 'chrome')
@@ -38,6 +39,7 @@ await build({
 const staticAssets = {
   'library.html': 'src/library.html',
   'library.css': 'src/library.css',
+  'translation.css': 'src/translation.css',
   'sql-wasm-browser.wasm': 'node_modules/sql.js/dist/sql-wasm-browser.wasm',
   'LICENSE-sql.js.txt': 'node_modules/sql.js/LICENSE',
   'LICENSE-fflate.txt': 'node_modules/fflate/LICENSE',

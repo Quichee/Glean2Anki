@@ -87,9 +87,8 @@ button:enabled:hover { background: #0f766e; color: #fff; }
 .panel[data-expanded] { width: 420px; }
 .sense-preview { width: 290px; z-index: 2; }
 .sense-preview .panel-body { padding-bottom: 13px; }
-.preview-default { display: block; margin-top: 4px; color: #506b65; }
 .page-highlight { position: fixed; box-sizing: border-box; border: 0; min-height: 0; padding: 0;
-  border-radius: 2px; background: #f7ca4580; pointer-events: none; }
+  border-radius: 2px; background: var(--page-highlight-color, #f7ca4580); pointer-events: none; }
 .page-highlight:focus-visible { outline: 2px solid #93650d; outline-offset: 2px; }
 .panel-header { display: flex; justify-content: space-between; align-items: start; gap: 8px; padding: 12px 14px 3px;
   cursor: grab; touch-action: none; user-select: none; }
@@ -99,17 +98,18 @@ h2 { margin: 0; min-width: 0; font: 650 23px/1.2 Georgia, serif; }
 .panel-body { overflow: auto; overscroll-behavior: contain; min-height: 0; padding: 0 14px; scrollbar-width: none; }
 .panel-body::-webkit-scrollbar { display: none; }
 .panel:not([data-expanded]) .panel-body { max-height: 245px; }
-.phonetics, .pronunciation { display: flex; flex-wrap: wrap; gap: 6px 10px; }
-.phonetics:not(:empty) { color: #506b65; margin-bottom: 8px; }
-.pronunciation:not(:empty) { margin-bottom: 10px; }
-.pronunciation { justify-content: flex-end; }
-.pronunciation button { border-radius: 999px; min-height: 27px; }
-.sense-option, .compact-sense { display: block; margin: 0 0 6px; padding: 7px 9px; border-radius: 9px; }
-.sense-option { position: relative; cursor: pointer; transition: background-color 120ms ease; }
+.phonetics { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.phonetics:not(:empty) { color: #506b65; margin-bottom: 10px; }
+.phonetic-accent { display: inline-flex; align-items: center; gap: 5px; }
+.pronunciation-play { display: inline-grid; place-items: center; flex: none; width: 24px; min-height: 24px;
+  padding: 0; border-radius: 6px; background: #e8f1f1; color: #10656b; }
+.pronunciation-play svg { width: 15px; height: 15px; fill: currentColor; }
+.sense-option { display: block; position: relative; margin: 0 0 6px; padding: 7px 9px; border-radius: 9px;
+  cursor: pointer; transition: background-color 120ms ease; }
 .sense-option input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
-.sense-option:focus-within { outline: 2px solid #26776d; outline-offset: -2px; }
+.sense-option:has(input:focus-visible) { outline: 2px solid #26776d; outline-offset: -2px; }
 .sense-option:hover { background: #eaf3f1; }
-.sense-option:has(:checked), .compact-sense[aria-current="true"] { background: #d9eae9; }
+.sense-option:has(:checked) { background: #d9eae9; }
 .sense-english, .sense-translation { display: block; }
 .sense-part { color: #0f766e; font-size: .88em; font-weight: 600; }
 .sense-translation, .compact-sense { color: #196c61; }

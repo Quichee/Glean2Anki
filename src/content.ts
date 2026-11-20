@@ -3,10 +3,13 @@ import type { Accent, LookupResult, DictionaryEntry } from './dictionary'
 import { entriesChanged, type Capture } from './entries'
 import { cardVisibility, dragCard, viewportBounds, type CardPosition } from './floating-card'
 import { attachHighlights } from './highlights'
+import { attachPageTranslation } from './page-translation'
 import { PageText } from './page-text'
+import { defaultPreferences, observePreferences } from './preferences'
 import { appendSentence, extractSentence } from './sentence'
-import { senseContents } from './sense-view'
+import { senseContents, sensePartLabel } from './sense-view'
 import { sourcePage, sourceUrl } from './source'
+import { isTranslationOutput, translationOutput } from './translation-output'
 import styles from './selection.css'
 
 const host = document.createElement('glean2anki-selection')
@@ -50,8 +53,6 @@ const body = document.createElement('div')
 body.className = 'panel-body'
 const phonetics = document.createElement('div')
 phonetics.className = 'phonetics'
-const pronunciation = document.createElement('div')
-pronunciation.className = 'pronunciation'
 const audioStatus = document.createElement('p')
 audioStatus.className = 'status'
 audioStatus.setAttribute('aria-live', 'polite')
@@ -82,12 +83,20 @@ retry.className = 'secondary'
 retry.textContent = '重试查词'
 retry.hidden = true
 actions.append(detail, save, retry)
-body.append(phonetics, pronunciation, audioStatus, definitions, original)
+body.append(phonetics, audioStatus, definitions, original)
 footer.append(status, actions)
 panel.append(header, body, footer)
 shadow.append(style, lookup, panel)
 document.documentElement.append(host)
-const refreshHighlights = attachHighlights(shadow)
+const setTranslationPreferences = attachPageTranslation()
+const highlights = attachHighlights(shadow)
+let preferences = defaultPreferences
+const refreshPreferences = observePreferences((saved) => {
+  preferences = saved
+  setTranslationPreferences(saved)
+  highlights.setPreferences(saved)
+}, () => highlights.setPreferences(preferences))
+window.addEventListener('focus', () => void refreshPreferences())
 
 let range: Range | undefined
 let selection = ''
@@ -162,6 +171,11 @@ function readSelection() {
   const target = current?.commonAncestorContainer
   const element = target instanceof Element ? target : target?.parentElement
   if (target?.getRootNode() === shadow || element === host) return
+  if (current && (isTranslationOutput(current.startContainer) || isTranslationOutput(current.endContainer)
+      || Array.from(element?.querySelectorAll(translationOutput) ?? []).some((output) => current.intersectsNode(output)))) {
+    hideLookup()
+    return
+  }
   if (element?.closest('input, textarea, [contenteditable]:not([contenteditable="false"])')) {
     hideLookup()
     return
@@ -257,25 +271,14 @@ function renderSenses(selected: Capture) {
   const senses = selected.dictionary?.senses ?? []
   detail.hidden = senses.length === 0
   if (!senses.length) return
-  if (!panel.hasAttribute('data-expanded')) {
-    senses.forEach((sense, index) => {
-      if (!sense.translation) return
-      const chinese = document.createElement('p')
-      chinese.className = 'compact-sense'
-      chinese.textContent = sense.translation
-      if (index === selected.senseIndex) chinese.setAttribute('aria-current', 'true')
-      definitions.append(chinese)
-    })
-    if (!definitions.childElementCount) definitions.textContent = '暂无中文释义'
-    return
-  }
-
+  const expanded = panel.hasAttribute('data-expanded')
   const group = document.createElement('div')
   group.setAttribute('role', 'radiogroup')
   group.setAttribute('aria-label', '所选义项')
-  senses.forEach((sense, index) => {
+  for (const [index, sense] of senses.entries()) {
+    if (!expanded && !sense.translation) continue
     const row = document.createElement('label')
-    row.className = 'sense-option'
+    row.className = expanded ? 'sense-option' : 'sense-option compact-sense'
     const choice = document.createElement('input')
     choice.type = 'radio'
     choice.name = 'lookup-sense'
@@ -283,19 +286,31 @@ function renderSenses(selected: Capture) {
     choice.addEventListener('change', () => {
       if (choice.checked) selected.senseIndex = index
     })
-    row.append(choice, senseContents(sense))
+    row.append(choice)
+    if (expanded) row.append(senseContents(sense))
+    else {
+      const part = sensePartLabel(sense)
+      const translation = document.createElement('span')
+      translation.textContent = sense.translation
+      if (part) row.append(part, ' ')
+      row.append(translation)
+    }
     group.append(row)
-  })
-  definitions.append(group)
+  }
+  definitions.append(group.childElementCount ? group : '暂无中文释义')
+}
+
+function setDetailsExpanded(expanded: boolean) {
+  panel.toggleAttribute('data-expanded', expanded)
+  detail.textContent = expanded ? '关闭' : '详情'
+  detail.setAttribute('aria-expanded', String(expanded))
 }
 
 detail.addEventListener('click', () => {
   if (!capture?.dictionary) return
   const before = panel.getBoundingClientRect()
   resizeMotion?.cancel()
-  const expanded = panel.toggleAttribute('data-expanded')
-  detail.textContent = expanded ? '关闭' : '详情'
-  detail.setAttribute('aria-expanded', String(expanded))
+  setDetailsExpanded(!panel.hasAttribute('data-expanded'))
   renderSenses(capture)
   body.scrollTop = 0
   positionCard()
@@ -307,20 +322,37 @@ detail.addEventListener('click', () => {
   ], { duration: 180, easing: 'ease-in-out' })
 })
 
+function speakerIcon() {
+  const icon = document.createElementNS(svgNamespace, 'svg')
+  icon.setAttribute('viewBox', '0 0 16 16')
+  icon.setAttribute('aria-hidden', 'true')
+  const speaker = document.createElementNS(svgNamespace, 'path')
+  speaker.setAttribute('d', 'M3 5.5h2l3.2-2.6a.9.9 0 0 1 1.5.7v8.8a.9.9 0 0 1-1.5.7L5 10.5H3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1Z')
+  const wave = document.createElementNS(svgNamespace, 'path')
+  wave.setAttribute('d', 'M12.2 4.8a5.4 5.4 0 0 1 0 6.4')
+  wave.setAttribute('fill', 'none')
+  wave.setAttribute('stroke', 'currentColor')
+  wave.setAttribute('stroke-width', '1.7')
+  wave.setAttribute('stroke-linecap', 'round')
+  icon.append(speaker, wave)
+  return icon
+}
+
 function renderPronunciation(entry: DictionaryEntry) {
   title.textContent = entry.headword
   for (const [accent, label] of [['us', '美'], ['uk', '英']] as const) {
     const ipa = entry.phonetics[accent]
-    if (ipa) {
-      const item = document.createElement('span')
-      item.textContent = `${label} /${ipa}/`
-      phonetics.append(item)
-    }
+    const item = document.createElement('span')
+    item.className = 'phonetic-accent'
+    const text = document.createElement('span')
+    text.textContent = ipa ? `${label} /${ipa}/` : label
     const play = document.createElement('button')
     play.type = 'button'
-    play.textContent = label
+    play.className = 'pronunciation-play'
     play.setAttribute('aria-label', `播放${label}`)
-    pronunciation.append(play)
+    play.append(speakerIcon())
+    item.append(text, play)
+    phonetics.append(item)
     void preparePronunciation(entry.headword, accent, play)
   }
 }
@@ -390,15 +422,10 @@ lookup.addEventListener('click', (event) => {
   lookup.hidden = true
   title.textContent = selection
   phonetics.replaceChildren()
-  pronunciation.replaceChildren()
   definitions.replaceChildren()
   resizeMotion?.cancel()
   const opening = panel.hidden || panel.hasAttribute('data-closing')
-  if (opening) {
-    delete panel.dataset.expanded
-    detail.textContent = '详情'
-    detail.setAttribute('aria-expanded', 'false')
-  }
+  if (opening || preferences.defaultDetails) setDetailsExpanded(preferences.defaultDetails)
   detail.hidden = true
   original.replaceChildren()
   original.hidden = !sentence
@@ -427,7 +454,7 @@ save.addEventListener('click', async (event) => {
     }
     const result = await request<{ outcome: 'saved' | 'duplicate' | 'error' }>({ action: 'save', capture: selected })
     if (result.outcome === 'error') throw new Error('收录失败')
-    if (result.outcome === 'saved') void refreshHighlights()
+    if (result.outcome === 'saved') void highlights.refreshEntries()
     if (capture !== selected) return
     saving = false
     showCollected(true)

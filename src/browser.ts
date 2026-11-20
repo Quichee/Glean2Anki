@@ -20,12 +20,16 @@ export async function request<T>(message: object): Promise<T> {
   return response
 }
 
+export function requestTab<T>(tabId: number, message: object): Promise<T | undefined> {
+  return promises ? extension.tabs.sendMessage(tabId, message) : withCallback((finish) => extension.tabs.sendMessage(tabId, message, finish))
+}
+
 export function saveLocal(items: Record<string, unknown>): Promise<void> {
   return promises ? extension.storage.local.set(items) : withCallback((finish) => extension.storage.local.set(items, finish))
 }
 
-export function readLocal(): Promise<Record<string, unknown>> {
-  return promises ? extension.storage.local.get(null) : withCallback((finish) => extension.storage.local.get(null, finish))
+export function readLocal(keys: string[] | null = null): Promise<Record<string, unknown>> {
+  return promises ? extension.storage.local.get(keys) : withCallback((finish) => extension.storage.local.get(keys, finish))
 }
 
 export function removeLocal(keys: string[]): Promise<void> {

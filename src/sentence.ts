@@ -1,3 +1,5 @@
+import { translationOutput } from './translation-output'
+
 export interface OriginalSentence {
   text: string
   start: number
@@ -5,7 +7,7 @@ export interface OriginalSentence {
 }
 
 export const readingBoundary = '\u0000'
-const nonReading = 'script, style, template, noscript, textarea, select, input, iframe, [hidden], glean2anki-selection'
+const nonReading = `script, style, template, noscript, textarea, select, input, iframe, [hidden], glean2anki-selection, ${translationOutput}`
 
 function isBlock(display: string) {
   return /^(?:block|flow-root|list-item|table|flex|grid)(?:\b|$)/.test(display)

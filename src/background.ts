@@ -1,12 +1,21 @@
-import { extension } from './browser'
+import { extension, requestTab } from './browser'
 import { fetchPronunciation } from './anki/audio'
 import { lookupEntry, type Accent } from './dictionary'
 import { changeSense, isCollected, removeEntries, saveEntry, type Capture } from './entries'
+import { isTranslationProvider } from './preferences'
+import { maxParagraphLength, pageTranslationMenu, translateParagraphs, translationBatchCount } from './translation-service'
 
 extension.runtime.onMessage.addListener((message: {
   action: string; capture?: Capture; selection?: string; headword?: string; accent?: Accent
-  id?: string; senseIndex?: number; ids?: string[]
-}, _sender, reply) => {
+  id?: string; senseIndex?: number; ids?: string[]; provider?: unknown; texts?: unknown
+}, sender, reply) => {
+  if (message?.action === 'translate-paragraphs' && sender.tab && isTranslationProvider(message.provider)
+      && Array.isArray(message.texts) && message.texts.length > 0 && message.texts.length <= translationBatchCount
+      && message.texts.every((text) => typeof text === 'string' && text.trim())
+      && message.texts.reduce((length: number, text: string) => length + text.length, 0) <= maxParagraphLength) {
+    void translateParagraphs(message.provider, message.texts).then(reply)
+    return true
+  }
   if (message?.action === 'lookup' && typeof message.selection === 'string') {
     void lookupEntry(message.selection).then(reply)
     return true
@@ -43,6 +52,34 @@ extension.runtime.onMessage.addListener((message: {
     return true
   }
 })
+
+if (extension.contextMenus && extension.runtime.getManifest().permissions?.includes('contextMenus')) {
+  const translate = '翻译本页'
+  let menuVersion = 0
+
+  async function updateTranslationMenu(tabId: number, action: string) {
+    const version = ++menuVersion
+    const active = await requestTab<boolean>(tabId, { action }).catch(() => false)
+    if (menuVersion !== version) return
+    try {
+      await extension.contextMenus.update(pageTranslationMenu, { title: active ? '关闭本页翻译' : translate })
+    } catch {
+      // The menu may still be registering after the extension was installed.
+    }
+  }
+
+  extension.runtime.onInstalled.addListener(() => {
+    extension.contextMenus.create({ id: pageTranslationMenu, title: translate, contexts: ['page', 'selection'],
+      documentUrlPatterns: ['http://*/*', 'https://*/*'] })
+  })
+  extension.contextMenus.onClicked.addListener((info, tab) => {
+    if (info.menuItemId === pageTranslationMenu && tab?.id !== undefined) void updateTranslationMenu(tab.id, 'toggle-page-translation')
+  })
+  extension.tabs.onActivated.addListener(({ tabId }) => void updateTranslationMenu(tabId, 'page-translation-status'))
+  extension.tabs.onUpdated.addListener((tabId, change, tab) => {
+    if (tab.active && change.status === 'complete') void updateTranslationMenu(tabId, 'page-translation-status')
+  })
+}
 
 if (extension.runtime.getManifest().permissions?.includes('sidePanel')) {
   const configurePanel = () => {

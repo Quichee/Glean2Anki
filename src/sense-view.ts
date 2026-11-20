@@ -1,22 +1,30 @@
 import type { Sense } from './dictionary'
 
-export function sensePart(sense: Sense) {
+function sensePart(sense: Sense) {
   return [sense.partOfSpeech, sense.grammar].filter(Boolean).join(' ')
 }
 
-export function senseContents(sense: Sense) {
+export function sensePartLabel(sense: Sense) {
+  const part = sensePart(sense)
+  if (!part) return
+  const label = document.createElement('strong')
+  label.className = 'sense-part'
+  label.textContent = part
+  return label
+}
+
+export function senseDefinition(sense: Sense) {
   const english = document.createElement('span')
   english.className = 'sense-english'
-  const part = sensePart(sense)
-  if (part) {
-    const label = document.createElement('strong')
-    label.className = 'sense-part'
-    label.textContent = part
-    english.append(label, ' ')
-  }
+  const label = sensePartLabel(sense)
+  if (label) english.append(label, ' ')
   english.append(sense.definition)
+  return english
+}
+
+export function senseContents(sense: Sense) {
   const content = document.createDocumentFragment()
-  content.append(english)
+  content.append(senseDefinition(sense))
   if (sense.translation) {
     const chinese = document.createElement('span')
     chinese.className = 'sense-translation'

@@ -1,0 +1,8 @@
+[data-glean2anki-paragraph-outline] {
+  outline: 1px dashed #21887f;
+  outline-offset: 2px;
+}
+
+:root[data-glean2anki-learning-mode] glean2anki-translation:not([role="status"]):not(:hover) {
+  filter: blur(5px);
+}

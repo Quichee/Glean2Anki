@@ -2,8 +2,10 @@ import { extension } from './browser'
 import { chosenSense, entriesChanged, entryDisplayText, readEntries, type Entry } from './entries'
 import { cardVisibility, dragCard, viewportBounds } from './floating-card'
 import { PageText } from './page-text'
+import { highlightColors, type Preferences } from './preferences'
 import { senseContents } from './sense-view'
 import { sourcePage } from './source'
+import { isTranslationMutation } from './translation-output'
 
 interface Highlight {
   entry: Entry
@@ -66,6 +68,7 @@ export function attachHighlights(shadow: ShadowRoot) {
   let pageChanged: number | undefined
   let repaint: number | undefined
   let readVersion = 0
+  let enabled = false
 
   function positionPreview(left: number, top: number) {
     const { x, y, width, height } = viewportBounds()
@@ -80,12 +83,6 @@ export function attachHighlights(shadow: ShadowRoot) {
     heading.textContent = entryDisplayText(entry)
     const sense = chosenSense(entry)
     body.replaceChildren(sense ? senseContents(sense) : '暂无释义')
-    if (sense && entry.senseIndex === undefined) {
-      const fallback = document.createElement('small')
-      fallback.className = 'preview-default'
-      fallback.textContent = '默认义项'
-      body.append(fallback)
-    }
   }
 
   function closePreview() {
@@ -144,7 +141,7 @@ export function attachHighlights(shadow: ShadowRoot) {
 
   function syncHighlights() {
     const url = sourcePage(window.location.href)
-    const local = entriesByPage.get(url ?? '') ?? []
+    const local = enabled ? entriesByPage.get(url ?? '') ?? [] : []
     const text = local.length && document.body ? new PageText(document.body) : undefined
     const next = new Map<string, Highlight>()
     for (const entry of local) {
@@ -184,6 +181,7 @@ export function attachHighlights(shadow: ShadowRoot) {
   }
 
   async function refreshEntries() {
+    if (!enabled) return
     const version = ++readVersion
     try {
       const saved = await readEntries()
@@ -205,6 +203,7 @@ export function attachHighlights(shadow: ShadowRoot) {
 
   document.addEventListener('click', (event) => {
     if (!event.isTrusted || event.composedPath().includes(preview)) return
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
     if (event.button === 0 && event.detail > 0 && window.getSelection()?.isCollapsed !== false) {
       for (const item of highlights.values()) {
         if (!(event.target instanceof Node) || !item.range.intersectsNode(event.target)) continue
@@ -229,8 +228,12 @@ export function attachHighlights(shadow: ShadowRoot) {
     })
   }
 
-  const observer = new MutationObserver(() => {
-    if (pageChanged !== undefined || (!highlights.size && !entriesByPage.has(sourcePage(window.location.href) ?? ''))) return
+  const observer = new MutationObserver((records) => {
+    if (records.every(isTranslationMutation)) {
+      queuePaint()
+      return
+    }
+    if (!enabled || pageChanged !== undefined || (!highlights.size && !entriesByPage.has(sourcePage(window.location.href) ?? ''))) return
     pageChanged = window.setTimeout(() => {
       pageChanged = undefined
       syncHighlights()
@@ -251,6 +254,16 @@ export function attachHighlights(shadow: ShadowRoot) {
   extension.storage.onChanged?.addListener((changes, area) => {
     if (area === 'local' && entriesChanged(changes)) void refreshEntries()
   })
-  void refreshEntries()
-  return refreshEntries
+  function setPreferences({ highlightWords, highlightColor }: Preferences) {
+    layer.style.setProperty('--page-highlight-color', `${highlightColors[highlightColor].color}80`)
+    if (enabled === highlightWords) return
+    enabled = highlightWords
+    if (enabled) void refreshEntries()
+    else {
+      readVersion++
+      syncHighlights()
+    }
+  }
+
+  return { refreshEntries, setPreferences }
 }

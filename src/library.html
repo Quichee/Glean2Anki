@@ -9,28 +9,74 @@
   </head>
   <body>
     <main class="library-panel">
-      <header class="library-header">
-        <div class="library-title">
-          <h1>词本</h1>
-          <details class="settings">
-            <summary class="icon-button" aria-label="设置" title="设置">⚙</summary>
-            <div class="settings-popover">暂无设置</div>
-          </details>
+      <div id="library-view" class="panel-view">
+        <header class="library-header">
+          <div class="library-title">
+            <h1>词本</h1>
+            <button type="button" id="open-settings" class="icon-button" aria-label="设置" title="设置">⚙</button>
+          </div>
+          <div id="export-actions" class="export-actions" hidden>
+            <button type="button" id="export-all">导出全部</button>
+            <button type="button" id="delete-selected" class="danger" disabled>批量删除</button>
+          </div>
+          <p id="operation-status" class="operation-status" aria-live="polite" hidden></p>
+          <a id="download" class="download" hidden>下载牌组包</a>
+        </header>
+        <div class="library-content" role="region" aria-label="收录记录" tabindex="0">
+          <p class="muted" id="status" role="status">正在读取…</p>
+          <section id="empty" class="empty-card" hidden>
+            <span class="empty-symbol" aria-hidden="true">▤</span>
+            <h2>暂无收录</h2>
+            <p>在网页上划选英文，收录后就会出现在这里。</p>
+          </section>
+          <div id="entries"></div>
         </div>
-        <div id="export-actions" class="export-actions" hidden>
-          <button type="button" id="export-all">导出全部</button>
-          <button type="button" id="delete-selected" class="danger" disabled>批量删除</button>
+      </div>
+      <section id="settings-view" class="panel-view" aria-labelledby="settings-title" hidden>
+        <header class="library-header settings-header">
+          <button type="button" id="settings-back" class="settings-back"><span class="settings-chevron" aria-hidden="true"></span>返回</button>
+          <h1 id="settings-title">设置</h1>
+        </header>
+        <div class="library-content settings-content">
+          <section aria-labelledby="selection-settings-label">
+            <h2 id="selection-settings-label" class="settings-category">划词</h2>
+            <div class="settings-card">
+              <label class="setting-row">
+                <span><span class="setting-name">高亮词汇</span><small>在原网页上标记已收录的词。</small></span>
+                <input type="checkbox" role="switch" class="setting-switch" id="highlight-words" aria-label="高亮词汇" disabled>
+              </label>
+              <fieldset id="highlight-colors" class="highlight-colors" disabled>
+                <legend>高亮颜色</legend>
+              </fieldset>
+              <label class="setting-row">
+                <span><span class="setting-name">默认显示详情</span><small>点放大镜查词后直接展开详情。</small></span>
+                <input type="checkbox" role="switch" class="setting-switch" id="default-details" aria-label="默认显示详情" disabled>
+              </label>
+            </div>
+          </section>
+          <section aria-labelledby="translation-settings-label">
+            <h2 id="translation-settings-label" class="settings-category">翻译</h2>
+            <div class="settings-card">
+              <label class="setting-row">
+                <span class="setting-name">翻译服务</span>
+                <select id="translation-provider" class="setting-select" disabled>
+                  <option value="edge">Edge</option>
+                  <option value="google">Google</option>
+                </select>
+              </label>
+              <label class="setting-row">
+                <span><span class="setting-name">段落翻译</span><small>按住 Ctrl 点击段落，显示或隐藏译文。</small></span>
+                <input type="checkbox" role="switch" class="setting-switch" id="paragraph-translation" aria-label="段落翻译" disabled>
+              </label>
+              <label class="setting-row">
+                <span><span class="setting-name">学习模式</span><small>模糊显示译文，鼠标悬停时看清。</small></span>
+                <input type="checkbox" role="switch" class="setting-switch" id="learning-mode" aria-label="学习模式" disabled>
+              </label>
+            </div>
+          </section>
+          <p class="settings-feedback" role="status" hidden></p>
         </div>
-        <p id="operation-status" class="operation-status" aria-live="polite" hidden></p>
-        <a id="download" class="download" hidden>下载牌组包</a>
-      </header>
-      <p class="muted" id="status" role="status">正在读取…</p>
-      <section id="empty" class="empty-card" hidden>
-        <span class="empty-symbol" aria-hidden="true">▤</span>
-        <h2>暂无收录</h2>
-        <p>在网页上划选英文，收录后就会出现在这里。</p>
       </section>
-      <div id="entries"></div>
       <dialog id="confirm-delete" aria-labelledby="delete-title" aria-describedby="delete-message">
         <form method="dialog">
           <h2 id="delete-title">确认删除</h2>
