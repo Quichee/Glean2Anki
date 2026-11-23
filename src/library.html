@@ -19,6 +19,10 @@
             <button type="button" id="export-all">导出全部</button>
             <button type="button" id="delete-selected" class="danger" disabled>批量删除</button>
           </div>
+          <label class="library-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+            <input id="library-search" type="search" aria-label="搜索词本" placeholder="搜索词本…">
+          </label>
           <p id="operation-status" class="operation-status" aria-live="polite" hidden></p>
           <a id="download" class="download" hidden>下载牌组包</a>
         </header>
@@ -30,6 +34,7 @@
             <p>在网页上划选英文，收录后就会出现在这里。</p>
           </section>
           <div id="entries"></div>
+          <p id="no-matches" class="muted" role="status" hidden>未找到匹配的收录。</p>
         </div>
       </div>
       <section id="settings-view" class="panel-view" aria-labelledby="settings-title" hidden>

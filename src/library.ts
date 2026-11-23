@@ -11,6 +11,8 @@ const list = document.querySelector<HTMLDivElement>('#entries')!
 const status = document.querySelector<HTMLParagraphElement>('#status')!
 const empty = document.querySelector<HTMLElement>('#empty')!
 const actions = document.querySelector<HTMLDivElement>('#export-actions')!
+const search = document.querySelector<HTMLInputElement>('#library-search')!
+const noMatches = document.querySelector<HTMLParagraphElement>('#no-matches')!
 const exportAll = document.querySelector<HTMLButtonElement>('#export-all')!
 const deleteSelected = document.querySelector<HTMLButtonElement>('#delete-selected')!
 const operationStatus = document.querySelector<HTMLParagraphElement>('#operation-status')!
@@ -202,6 +204,7 @@ function entryCard(entry: Entry) {
 }
 
 function render(entries: readonly Entry[]) {
+  const query = search.value.trim().replace(/\s+/g, ' ').toLowerCase()
   const focused = document.activeElement
   const focusedEditor = focused?.matches('.sense-toggle') ? focused.closest<HTMLElement>('.entry-card')?.dataset.entryId : undefined
   const groups = new Map<string, Entry[]>()
@@ -212,14 +215,20 @@ function render(entries: readonly Entry[]) {
   }
   for (const date of selectedDates) if (!groups.has(date)) selectedDates.delete(date)
   for (const date of collapsedDates) if (!groups.has(date)) collapsedDates.delete(date)
-  list.replaceChildren(...[...groups].map(([date, group]) => {
+  const sections: HTMLElement[] = []
+  for (const [date, group] of groups) {
+    const matches = query ? group.filter((entry) => [
+      entry.dictionary?.headword, entry.selection, entry.translation,
+      ...(entry.dictionary?.senses.map((sense) => sense.translation) ?? []),
+    ].some((field) => field?.replace(/\s+/g, ' ').toLowerCase().includes(query))) : group
+    if (!matches.length) continue
     const section = document.createElement('section')
     section.className = 'date-group'
     const tools = document.createElement('div')
     tools.className = 'date-toolbar'
     const heading = document.createElement('h2')
     const label = document.createElement('label')
-    label.textContent = date
+    label.textContent = `${date}（${group.length}）`
     const checkbox = document.createElement('input')
     checkbox.type = 'checkbox'
     checkbox.checked = selectedDates.has(date)
@@ -237,15 +246,17 @@ function render(entries: readonly Entry[]) {
     const words = document.createElement('ul')
     words.id = `cards-${date}`
     words.className = 'date-cards'
-    for (const entry of group) words.append(entryCard(entry))
-    dateActions.append(dateExpansionButton(date, words))
+    for (const entry of matches) words.append(entryCard(entry))
+    if (!query) dateActions.append(dateExpansionButton(date, words))
     section.append(tools, words)
-    return section
-  }))
+    sections.push(section)
+  }
+  list.replaceChildren(...sections)
   if (focusedEditor) {
     list.querySelector<HTMLButtonElement>(`.entry-card[data-entry-id="${CSS.escape(focusedEditor)}"] .sense-toggle`)?.focus({ preventScroll: true })
   }
   empty.hidden = entries.length > 0
+  noMatches.hidden = !query || !entries.length || sections.length > 0
 }
 
 function resetDownload() {
@@ -332,6 +343,10 @@ async function refresh() {
 }
 
 exportAll.addEventListener('click', () => void exportPackage(savedEntries))
+search.addEventListener('input', () => {
+  render(savedEntries)
+  updateActions()
+})
 deleteSelected.addEventListener('click', () => confirmDeletion(savedEntries.filter(({ date }) => selectedDates.has(date))))
 dialog.addEventListener('close', () => {
   const entries = pendingDelete
