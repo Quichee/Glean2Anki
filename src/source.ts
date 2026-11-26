@@ -9,6 +9,7 @@ function httpUrl(raw: string): URL | undefined {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return
     url.username = ''
     url.password = ''
+    if (url.searchParams.has('__cf_chl_tk')) url.searchParams.delete('__cf_chl_tk')
     return url
   } catch {
     return undefined
@@ -21,6 +22,12 @@ export function sourceUrl(raw: string) {
 
 export function sourcePage(raw: string) {
   const url = httpUrl(raw)
-  if (url && !/^#(?:\/|!)/.test(url.hash)) url.hash = ''
-  return url?.href
+  if (!url) return
+  if (!/^#(?:\/|!)/.test(url.hash)) url.hash = ''
+  if (/^(?:www\.)?(?:archiveofourown\.org|ao3-cn\.com)$/.test(url.hostname)
+      && /^\/works\/\d+(?:\/chapters\/\d+)?\/?$/.test(url.pathname)
+      && url.searchParams.has('view_adult')) {
+    url.searchParams.delete('view_adult')
+  }
+  return url.href
 }

@@ -146,6 +146,7 @@ export class PageText {
     if (!candidates.length) return
     if (!anchor) return candidates.length === 1 ? this.rangeAt(candidates[0]) : undefined
     if (anchor.count === 1 && candidates.length === 1) {
+      if (selected.sentence) return this.rangeAt(candidates[0])
       const { before, after } = this.context(candidates[0])
       return before === anchor.before || after === anchor.after ? this.rangeAt(candidates[0]) : undefined
     }

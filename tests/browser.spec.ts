@@ -405,9 +405,10 @@ test('高亮设置即时更新当前网页，返回词本恢复滚动位置', as
     await library.getByRole('button', { name: '设置' }).click()
     await expect(records).toBeHidden()
     const switcher = library.getByRole('switch', { name: '高亮词汇' })
-    const blue = library.getByRole('radio', { name: '蓝', exact: true })
+    const highlighter = library.getByRole('group', { name: '高亮颜色' })
+    const blue = highlighter.getByRole('radio', { name: '蓝', exact: true })
     await expect(switcher).toBeChecked()
-    await expect(library.getByRole('radio', { name: '琥珀' })).toBeChecked()
+    await expect(highlighter.getByRole('radio', { name: '琥珀' })).toBeChecked()
     await blue.check()
     await expect(marker).toHaveCSS('background-color', /^rgba\(50, 153, 237,/)
     await switcher.uncheck()
@@ -453,7 +454,7 @@ test('Ctrl 点击可翻译可聚焦页面区域中的标题，链接仍打开新
 
 test('全文和段落共用双语译文，切换服务后仍能从原文收录', async () => {
   await withReader(`<main>
-    <p id="first">Pick the <span id="word">blanket</span>.</p>
+    <p id="first" style="color: #283451">Pick the <span id="word">blanket</span>.</p>
     <p id="second">This is the next paragraph.<span class="wupage-translation">其他扩展的译文</span></p>
     <nav><p>Open the navigation menu.</p></nav>
     <div style="height: 1400px"></div>
@@ -484,6 +485,9 @@ test('全文和段落共用双语译文，切换服务后仍能从原文收录',
     const provider = library.getByRole('combobox', { name: '翻译服务' })
     const paragraph = library.getByRole('switch', { name: '段落翻译' })
     const learning = library.getByRole('switch', { name: '学习模式' })
+    const colors = library.getByRole('group', { name: '翻译颜色' })
+    const defaultColor = colors.getByRole('radio', { name: '默认', exact: true })
+    const blue = colors.getByRole('radio', { name: '蓝', exact: true })
     await expect(provider).toHaveValue('edge')
     await expect(paragraph).not.toBeChecked()
     await expect(learning).not.toBeChecked()
@@ -491,6 +495,11 @@ test('全文和段落共用双语译文，切换服务后仍能从原文收录',
 
     expect(await toggle()).toBe(true)
     await expect(first).toHaveText(/Edge 译文/)
+    await expect(defaultColor).toBeChecked()
+    await expect(first).toHaveCSS('color', 'rgb(40, 52, 81)')
+    await blue.check()
+    await expect(first).toHaveCSS('color', 'rgb(66, 108, 147)')
+    await expect(page.locator('#first')).toHaveCSS('color', 'rgb(40, 52, 81)')
     await expect(first).toHaveCSS('filter', 'none')
     await learning.check()
     await page.mouse.move(0, 0)
@@ -519,6 +528,9 @@ test('全文和段落共用双语译文，切换服务后仍能从原文收录',
     await expect.poll(() => library.evaluate(async () => (await chrome.storage.local.get('setting:translation-provider'))['setting:translation-provider'])).toBe('google')
     await page.locator('#first').click({ modifiers: ['Control'] })
     await expect(first).toHaveText('Google 译文')
+    await expect(first).toHaveCSS('color', 'rgb(66, 108, 147)')
+    await defaultColor.check()
+    await expect(first).toHaveCSS('color', 'rgb(40, 52, 81)')
     await expect(first).toHaveCSS('filter', 'blur(5px)')
     await learning.uncheck()
     await expect(first).toHaveCSS('filter', 'none')
@@ -718,6 +730,51 @@ test('旧记录显示第一条释义和暂无释义，遇到重复原句时跳�
     await expect(preview.getByText('被子')).toBeVisible()
     await page.locator('#cover').click()
     await expect(preview.getByText('暂无释义')).toBeVisible()
+  })
+})
+
+test('带临时验证参数的旧条目在正常阅读网址恢复高亮', async () => {
+  await withReader('<p>Reader fixture</p>', async (page, library) => {
+    const source = 'https://www.ao3-cn.com/works/123'
+    await page.route(`${source}*`, (route) => route.fulfill({
+      contentType: 'text/html', body: '<p>Pick the blanket.</p>',
+    }))
+    await library.evaluate(async (url) => {
+      const entry: Entry = {
+        id: 'previous', selection: 'blanket', date: '2026-11-22', createdAt: 1,
+        sentence: { text: 'Pick the blanket.', start: 9, end: 16 },
+        anchor: { before: '\u0000', after: '\u0000', occurrence: 0, count: 1 },
+        source: { title: 'Reading sample', url: `${url}?__cf_chl_tk=expired-fixture` },
+      }
+      await chrome.storage.local.set({ 'entry:previous': entry })
+    }, source)
+    await page.goto(`${source}?view_adult=true`)
+    await expect(page.getByRole('button', { name: '查看释义 blanket' })).toBeVisible()
+    await expect(library.getByRole('link', { name: 'Reading sample' })).toHaveAttribute('href', source)
+  })
+})
+
+test('同一网址前后内容更新后仍能恢复唯一原句的高亮', async () => {
+  const sentence = '<p>She folded the <span id="word">blanket</span> before packing.</p>'
+  await withReader(`<p>Original heading</p>${sentence}<p>Original footer</p>`, async (page, library) => {
+    await selectText(page, '#word')
+    await save(page)
+    const highlight = page.getByRole('button', { name: '查看释义 blanket' })
+    await expect(highlight).toBeVisible()
+
+    const url = page.url()
+    const body = `<p>Updated heading</p>${sentence}<p>Updated footer</p>`
+    await page.route(url, (route) => route.fulfill({ contentType: 'text/html', body }))
+    await page.reload()
+    await expect(library.getByRole('heading', { name: 'blanket' })).toBeVisible()
+    await expect(highlight).toBeVisible()
+
+    await page.locator('#word').evaluate((word) => {
+      const duplicate = word.closest('p')!.cloneNode(true) as HTMLParagraphElement
+      duplicate.querySelector('#word')!.removeAttribute('id')
+      document.body.append(duplicate)
+    })
+    await expect(highlight).toHaveCount(0)
   })
 })
 

@@ -136,11 +136,14 @@ mark { background: var(--accent-soft); color: var(--accent); border-radius: 3px;
   transition: transform 140ms ease; }
 .setting-switch:checked { background: var(--accent); }
 .setting-switch:checked::before { transform: translateX(17px); }
-.highlight-colors { min-inline-size: 0; margin: 0 12px 12px; padding: 5px 0 0; border: 0; }
-.highlight-colors legend { box-sizing: border-box; width: 100%; padding: 9px 0 0; border-top: 1px solid var(--line); }
+.setting-colors { min-inline-size: 0; margin: 0 12px 12px; padding: 5px 0 0; border: 0; }
+.setting-colors legend { box-sizing: border-box; width: 100%; padding: 9px 0 0; border-top: 1px solid var(--line); }
 .color-options { display: flex; flex-wrap: wrap; gap: 7px; padding: 3px; }
 .color-swatch { appearance: none; flex: none; width: 28px; height: 28px; margin: 0;
   border: 1px solid var(--choice-line); border-radius: 50%; background: var(--swatch-color); cursor: pointer; }
+.color-swatch[value="default"] { border-color: var(--muted);
+  background: linear-gradient(135deg, transparent calc(50% - .75px), var(--muted) calc(50% - .75px),
+    var(--muted) calc(50% + .75px), transparent calc(50% + .75px)); }
 .color-swatch:checked { outline: 2px solid var(--accent); outline-offset: 2px; }
 .settings-back:focus-visible, .setting-switch:focus-visible, .setting-select:focus-visible, .color-swatch:focus-visible {
   outline: 2px solid var(--accent); outline-offset: 2px; }

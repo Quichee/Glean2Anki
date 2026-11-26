@@ -1,5 +1,5 @@
 import { extension, isOrionBuild, request } from './browser'
-import { defaultPreferences, type Preferences } from './preferences'
+import { defaultPreferences, translationTextColors, type Preferences } from './preferences'
 import { walkReadingText } from './sentence'
 import { sourcePage } from './source'
 import { isTranslationMutation, translationOutput } from './translation-output'
@@ -52,7 +52,8 @@ function addTranslation(block: HTMLElement, text: string, error: boolean) {
   const style = getComputedStyle(block)
   Object.assign(output.style, {
     display: 'block', marginBlock: '.35em .6em', overflowWrap: 'anywhere',
-    fontSize: error ? '0.85em' : style.fontSize, lineHeight: style.lineHeight, color: style.color,
+    fontSize: error ? '0.85em' : style.fontSize, lineHeight: style.lineHeight,
+    color: error ? style.color : `var(--glean2anki-translation-color, ${style.color})`,
   })
   const parent = block.parentElement
   // Search results can flip both the link wrapper and its heading to reorder the title.
@@ -265,9 +266,14 @@ export function attachPageTranslation(activeChanged: (active: boolean) => void) 
 
   function setPreferences(saved: Preferences) {
     const resetLearning = preferences.learningMode && !saved.learningMode
+    const root = document.documentElement
+    if (preferences.translationColor !== saved.translationColor) {
+      const color = saved.translationColor === 'default' ? '' : translationTextColors[saved.translationColor]
+      root.style.setProperty('--glean2anki-translation-color', color)
+    }
     preferences = saved
     if (isOrionBuild || !saved.paragraphTranslation) showOutline()
-    document.documentElement.toggleAttribute('data-glean2anki-learning-mode', saved.learningMode)
+    root.toggleAttribute('data-glean2anki-learning-mode', saved.learningMode)
     if (resetLearning) for (const { output } of paragraphs.values()) output?.removeAttribute('data-glean2anki-revealed')
   }
 

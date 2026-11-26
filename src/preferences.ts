@@ -9,6 +9,14 @@ export const highlightColors = {
 } as const
 
 type HighlightColor = keyof typeof highlightColors
+export const translationTextColors = {
+  teal: '#397a72',
+  yellow: '#857735',
+  amber: '#896835',
+  blue: '#426c93',
+  red: '#995e60',
+} satisfies Record<HighlightColor, string>
+
 export type TranslationProvider = 'edge' | 'google'
 export interface FloatingBallPosition {
   side: 'left' | 'right'
@@ -24,6 +32,7 @@ export interface Preferences {
   highlightColor: HighlightColor
   showEnglish: boolean
   translationProvider: TranslationProvider
+  translationColor: 'default' | HighlightColor
   paragraphTranslation: boolean
   learningMode: boolean
   floatingBall: boolean
@@ -35,6 +44,7 @@ export const defaultPreferences: Preferences = {
   highlightColor: 'amber',
   showEnglish: false,
   translationProvider: 'edge',
+  translationColor: 'default',
   paragraphTranslation: false,
   learningMode: false,
   floatingBall: true,
@@ -46,6 +56,7 @@ const keys = {
   highlightColor: 'setting:highlight-color',
   showEnglish: 'setting:show-english',
   translationProvider: 'setting:translation-provider',
+  translationColor: 'setting:translation-color',
   paragraphTranslation: 'setting:paragraph-translation',
   learningMode: 'setting:learning-mode',
   floatingBall: 'setting:floating-ball',
@@ -80,11 +91,13 @@ export function observePreferences(change: (preferences: Preferences) => void, r
       const highlightColor = values[keys.highlightColor]
       const showEnglish = values[keys.showEnglish] ?? values[previousEnglishKey]
       const translationProvider = values[keys.translationProvider]
+      const translationColor = values[keys.translationColor]
       change({
         highlightWords: typeof highlightWords === 'boolean' ? highlightWords : defaultPreferences.highlightWords,
         highlightColor: isHighlightColor(highlightColor) ? highlightColor : defaultPreferences.highlightColor,
         showEnglish: typeof showEnglish === 'boolean' ? showEnglish : defaultPreferences.showEnglish,
         translationProvider: isTranslationProvider(translationProvider) ? translationProvider : defaultPreferences.translationProvider,
+        translationColor: isHighlightColor(translationColor) ? translationColor : defaultPreferences.translationColor,
         paragraphTranslation: values[keys.paragraphTranslation] === true,
         learningMode: values[keys.learningMode] === true,
         floatingBall: values[keys.floatingBall] !== false,
