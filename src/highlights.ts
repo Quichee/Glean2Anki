@@ -1,4 +1,4 @@
-import { extension } from './browser'
+import { extension, request } from './browser'
 import { chosenSense, entriesChanged, entryDisplayText, readEntries, type Entry } from './entries'
 import { cardVisibility, dragCard, viewportBounds } from './floating-card'
 import { PageText } from './page-text'
@@ -54,10 +54,17 @@ export function attachHighlights(shadow: ShadowRoot) {
   const heading = document.createElement('h2')
   const header = document.createElement('header')
   header.className = 'panel-header'
-  header.append(heading)
+  const remove = document.createElement('button')
+  remove.type = 'button'
+  remove.className = 'preview-delete'
+  remove.textContent = '×'
+  header.append(heading, remove)
   const body = document.createElement('div')
   body.className = 'panel-body'
-  preview.append(header, body)
+  const status = document.createElement('p')
+  status.className = 'preview-status status'
+  status.setAttribute('role', 'status')
+  preview.append(header, body, status)
   shadow.prepend(layer)
   shadow.append(preview)
 
@@ -81,6 +88,9 @@ export function attachHighlights(shadow: ShadowRoot) {
   function setPreviewContents(entry: Entry) {
     active = entry
     heading.textContent = entryDisplayText(entry)
+    remove.title = `删除 ${heading.textContent}`
+    remove.setAttribute('aria-label', remove.title)
+    status.textContent = ''
     const sense = chosenSense(entry)
     body.replaceChildren(sense ? senseContents(sense) : entry.translation || '暂无释义')
   }
@@ -113,6 +123,22 @@ export function attachHighlights(shadow: ShadowRoot) {
   preview.addEventListener('pointerenter', () => window.clearTimeout(autoClose))
   preview.addEventListener('pointerleave', scheduleClose)
   header.addEventListener('lostpointercapture', scheduleClose)
+  remove.addEventListener('click', async (event) => {
+    if (!event.isTrusted || !active || remove.disabled) return
+    const { id } = active
+    remove.disabled = true
+    status.textContent = ''
+    try {
+      const { ok } = await request<{ ok: boolean }>({ action: 'delete-entries', ids: [id] })
+      if (!ok) throw new Error('删除失败')
+      if (active?.id === id) closePreview()
+      void refreshEntries()
+    } catch {
+      if (active?.id === id) status.textContent = '删除失败，请重试。'
+    } finally {
+      remove.disabled = false
+    }
+  })
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') closePreview()
   })

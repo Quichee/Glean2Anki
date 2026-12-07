@@ -353,7 +353,8 @@ test('网页只高亮划选的位置，刷新后恢复并显示改选后的释�
     await expect(preview).toBeHidden()
     await page.locator('#word').click()
     await expect(preview.getByText('A thick cover for warmth.', { exact: false })).toBeVisible()
-    await expect(preview.getByRole('button')).toHaveCount(0)
+    const remove = preview.getByRole('button', { name: '删除 blanket' })
+    await expect(remove).toBeVisible()
 
     await library.getByRole('button', { name: '更换义项' }).click()
     await library.getByRole('button', { name: /noun A layer/ }).click()
@@ -373,8 +374,11 @@ test('网页只高亮划选的位置，刷新后恢复并显示改选后的释�
     await page.mouse.move(900, 20)
     await expect(preview).toBeHidden({ timeout: 6500 })
 
-    await library.getByRole('button', { name: '删除 blanket' }).click()
+    await page.locator('#word').click()
+    await remove.click()
+    await expect(preview).toBeHidden()
     await expect(highlight).toHaveCount(0)
+    await expect(library.getByRole('heading', { name: '暂无收录' })).toBeVisible()
   })
 })
 

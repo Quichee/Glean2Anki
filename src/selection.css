@@ -179,6 +179,10 @@ button.translation-ball-button[aria-pressed="true"] { box-shadow: 0 0 0 2px #0f7
 .panel[data-expanded] { width: 420px; }
 .sense-preview { width: 290px; z-index: 2; }
 .sense-preview .panel-body { padding-bottom: 13px; }
+.preview-delete { display: grid; place-items: center; flex: none; width: 24px; min-height: 24px;
+  padding: 0; border-radius: 50%; background: transparent; color: #aa2e35; }
+.preview-delete:enabled:hover { background: #fcebec; color: #aa2e35; }
+.sense-preview .preview-status { padding-inline: 14px; color: #aa2e35; }
 .page-highlight { position: fixed; box-sizing: border-box; border: 0; min-height: 0; padding: 0;
   border-radius: 2px; background: var(--page-highlight-color, #f7ca4580); pointer-events: none; }
 .page-highlight:focus-visible { outline: 2px solid #93650d; outline-offset: 2px; }
